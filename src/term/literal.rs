@@ -5,7 +5,6 @@ use std::fmt;
 use rdf_structural_model::DatatypeOrigin;
 
 use super::IriView;
-use crate::vocabulary::Vocabulary;
 
 /// A borrowed language tag, which the reader has checked.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -29,19 +28,24 @@ pub struct LiteralView<'a> {
 }
 
 impl<'a> LiteralView<'a> {
-    pub(crate) const fn typed(lexical: &'a str, datatype: &'a str, origin: DatatypeOrigin) -> Self {
+    pub(crate) const fn typed(
+        lexical: &'a str,
+        datatype: IriView<'a>,
+        origin: DatatypeOrigin,
+    ) -> Self {
         Self {
             lexical,
-            datatype: IriView::new(datatype),
+            datatype,
             language: None,
             origin,
         }
     }
 
-    pub(crate) const fn tagged(lexical: &'a str, language: &'a str) -> Self {
+    /// `datatype` is `rdf:langString`.
+    pub(crate) const fn tagged(lexical: &'a str, language: &'a str, datatype: IriView<'a>) -> Self {
         Self {
             lexical,
-            datatype: IriView::new(Vocabulary::LangString.as_str()),
+            datatype,
             language: Some(LanguageView(language)),
             origin: DatatypeOrigin::Implied,
         }

@@ -1,5 +1,7 @@
 //! The IRIs that N3 syntax stands for.
 
+use iri_rfc3987::{Iri, IriParseError};
+
 /// An IRI that the syntax implies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Vocabulary {
@@ -8,7 +10,6 @@ pub(crate) enum Vocabulary {
     Rest,
     Nil,
     LangString,
-    DirLangString,
     SameAs,
     Implies,
     ImpliedBy,
@@ -27,7 +28,6 @@ impl Vocabulary {
             Self::Rest => "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest",
             Self::Nil => "http://www.w3.org/1999/02/22-rdf-syntax-ns#nil",
             Self::LangString => rdf_structural_model::RDF_LANG_STRING,
-            Self::DirLangString => rdf_structural_model::RDF_DIR_LANG_STRING,
             Self::SameAs => "http://www.w3.org/2002/07/owl#sameAs",
             Self::Implies => "http://www.w3.org/2000/10/swap/log#implies",
             Self::ImpliedBy => "http://www.w3.org/2000/10/swap/log#impliedBy",
@@ -36,6 +36,55 @@ impl Vocabulary {
             Self::Integer => "http://www.w3.org/2001/XMLSchema#integer",
             Self::Decimal => "http://www.w3.org/2001/XMLSchema#decimal",
             Self::Double => "http://www.w3.org/2001/XMLSchema#double",
+        }
+    }
+}
+
+/// The parsed IRIs, so that owning one copies its text and checks nothing.
+#[derive(Debug)]
+pub(crate) struct VocabularyIris([Iri<&'static str>; VocabularyIris::ALL.len()]);
+
+impl VocabularyIris {
+    /// In the order of the declaration.
+    const ALL: [Vocabulary; 13] = [
+        Vocabulary::Type,
+        Vocabulary::First,
+        Vocabulary::Rest,
+        Vocabulary::Nil,
+        Vocabulary::LangString,
+        Vocabulary::SameAs,
+        Vocabulary::Implies,
+        Vocabulary::ImpliedBy,
+        Vocabulary::String,
+        Vocabulary::Boolean,
+        Vocabulary::Integer,
+        Vocabulary::Decimal,
+        Vocabulary::Double,
+    ];
+
+    pub(crate) fn new() -> Self {
+        Self(Self::ALL.map(|iri| Self::parse(iri.as_str())))
+    }
+
+    /// Every text is an IRI, as a test shows.
+    fn parse(text: &'static str) -> Iri<&'static str> {
+        Iri::parse(text).unwrap_or_else(|error: IriParseError| panic!("<{text}>: {error}"))
+    }
+
+    pub(crate) const fn get(&self, iri: Vocabulary) -> &Iri<&'static str> {
+        &self.0[iri as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VocabularyIris;
+
+    #[test]
+    fn the_table_is_in_order() {
+        let table = VocabularyIris::new();
+        for iri in VocabularyIris::ALL {
+            assert_eq!(table.get(iri).as_str(), iri.as_str());
         }
     }
 }

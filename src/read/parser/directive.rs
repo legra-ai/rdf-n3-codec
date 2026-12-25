@@ -118,10 +118,10 @@ impl Parser {
         bytes: &[u8],
     ) -> Result<Step, ReadError> {
         let place = self.terms.len();
-        self.append_iri(token, bytes)?;
-        self.terms.push(Shape::Variable(kind, self.formula))?;
-        self.quantifiers
-            .declare(self.terms.top_text(), kind, self.formula)?;
+        let iri = self.iri(token, bytes)?;
+        self.quantifiers.declare(iri.as_str(), kind, self.formula)?;
+        self.terms
+            .push_iri(iri, Shape::Quantified(kind, self.formula))?;
         self.after = After::Truncate(place);
         self.state = State::Directive(Directive::AfterQuantified(kind));
         Ok(Step {

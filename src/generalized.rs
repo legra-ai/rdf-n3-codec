@@ -2,12 +2,13 @@
 
 use iri_rfc3987::Iri;
 use rdf_structural_model::{
-    BlankNodeId, GeneralizedTerm, GeneralizedTriple, LanguageTag, Literal, ModelError,
+    BlankNodeId, GeneralizedTerm, GeneralizedTriple, LanguageTag, Literal, LiteralFacets,
+    LiteralMetadata, ModelError,
 };
 
 use crate::{
     item::Statement,
-    term::{BlankNodeView, FormulaId, IriView, LiteralView, Term, VariableKind, VariableView},
+    term::{BlankNodeView, FormulaId, LiteralView, Term, VariableKind, VariableView},
 };
 
 /// The terms that N3 has and RDF has not.
@@ -30,15 +31,6 @@ pub enum N3Extension {
 pub type N3Term = GeneralizedTerm<String, N3Extension>;
 /// An owned N3 triple.
 pub type N3Triple = GeneralizedTriple<String, N3Extension>;
-
-impl IriView<'_> {
-    /// An owned copy. Only a reader makes views, of IRIs that it has checked, so
-    /// the panic of [`Iri::known`] for other text cannot happen.
-    #[must_use]
-    pub fn to_iri(self) -> Iri<String> {
-        Iri::known(self.as_str())
-    }
-}
 
 impl BlankNodeView<'_> {
     /// An owned copy in `scope`, which the caller picks for each document.
@@ -68,10 +60,13 @@ impl LiteralView<'_> {
     /// None for a literal that a reader lent, which has checked it.
     pub fn to_literal(self) -> Result<Literal, ModelError> {
         match self.language() {
-            Some(language) => Ok(Literal::language_tagged(
-                self.lexical(),
-                LanguageTag::try_new(language.as_str().to_owned())?,
-            )),
+            Some(language) => Literal::try_new(
+                self.lexical().to_owned(),
+                LiteralMetadata::new(
+                    self.datatype().to_iri(),
+                    LiteralFacets::Language(LanguageTag::try_new(language.as_str().to_owned())?),
+                ),
+            ),
             None => Literal::typed(self.lexical(), self.datatype().to_iri()),
         }
     }

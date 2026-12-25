@@ -1,5 +1,7 @@
 //! Path items, and the paths they make.
 
+use iri_rfc3987::Iri;
+
 use super::{
     Emit, Parser,
     core::Step,
@@ -15,7 +17,6 @@ use crate::{
         lexeme::Kind,
         terms::Shape,
     },
-    term::{FormulaId, VariableKind},
     vocabulary::Vocabulary,
 };
 
@@ -72,24 +73,25 @@ impl Parser {
     /// Pushes the IRI of a reference, a name, or a word that is a name, or the
     /// variable that a quantifier made of it.
     pub(super) fn push_iri(&mut self, kind: Kind, bytes: &[u8]) -> Result<(), ReadError> {
-        let from = self.terms.text_mut().len();
-        self.append_iri(kind, bytes)?;
-        let shape = match self.quantifiers.get(&self.terms.text_mut()[from..]) {
-            Some((kind, scope)) => Shape::Variable(kind, scope),
+        let iri = self.iri(kind, bytes)?;
+        let shape = match self.quantifiers.get(iri.as_str()) {
+            Some((kind, scope)) => Shape::Quantified(kind, scope),
             None => Shape::Iri,
         };
-        self.terms.push(shape)
+        self.terms.push_iri(iri, shape)
     }
 
-    /// Appends the text of such an IRI to the text of the terms.
-    pub(super) fn append_iri(&mut self, kind: Kind, bytes: &[u8]) -> Result<(), ReadError> {
+    /// Such an IRI itself.
+    pub(super) fn iri(&mut self, kind: Kind, bytes: &[u8]) -> Result<Iri<String>, ReadError> {
         let text = Self::text(bytes)?;
-        let iri = self.terms.text_mut();
+        let buffer = self.terms.buffer();
         match kind {
-            Kind::Iri => self.names.reference(&text[1..text.len() - 1], iri),
-            Kind::Name { colon } => self.names.expand(&text[..colon], &text[colon + 1..], iri),
+            Kind::Iri => self.names.reference(&text[1..text.len() - 1], buffer),
+            Kind::Name { colon } => self
+                .names
+                .expand(&text[..colon], &text[colon + 1..], buffer),
             Kind::Word if self.keywords.meaning(text) == Word::Name => {
-                self.names.expand("", text, iri)
+                self.names.expand("", text, buffer)
             }
             _ => Err(ReadError::Syntax("an IRI")),
         }
@@ -97,8 +99,7 @@ impl Parser {
 
     fn push_quick_variable(&mut self, name: &str) -> Result<(), ReadError> {
         self.names.append_local(name, self.terms.text_mut())?;
-        self.terms
-            .push(Shape::Variable(VariableKind::Quick, FormulaId::DOCUMENT))
+        self.terms.push(Shape::QuickVariable)
     }
 
     fn push_boolean(&mut self, bytes: &[u8]) -> Result<(), ReadError> {

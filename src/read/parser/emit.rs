@@ -3,7 +3,7 @@
 use crate::{
     item::{Item, Quantifier, Statement, StatementOrigin},
     read::terms::Terms,
-    term::{FormulaId, IriView, Term},
+    term::{FormulaId, Term},
     vocabulary::Vocabulary,
 };
 
@@ -18,7 +18,7 @@ impl Place {
     fn term(self, terms: &Terms) -> Term<'_> {
         match self {
             Self::Stack(index) => terms.get(index),
-            Self::Vocabulary(iri) => Term::Iri(IriView::new(iri.as_str())),
+            Self::Vocabulary(iri) => Term::Iri(terms.vocabulary(iri)),
         }
     }
 }

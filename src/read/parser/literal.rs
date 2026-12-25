@@ -1,6 +1,6 @@
 //! Strings, with their language tags and datatypes.
 
-use rdf_structural_model::LanguageTag;
+use rdf_structural_model::{LanguageTag, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
 
 use super::{Parser, core::Step, state::State};
 use crate::{
@@ -40,16 +40,11 @@ impl Parser {
     }
 
     pub(super) fn datatype(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
-        let lexical = self.terms.top_length();
-        self.append_iri(kind, bytes)?;
-        self.terms.retype(Shape::Typed { lexical })?;
-        let iri = self.terms.top_text().get(lexical..).unwrap_or_default();
-        if [Vocabulary::LangString, Vocabulary::DirLangString]
-            .iter()
-            .any(|tagged| tagged.as_str() == iri)
-        {
+        let datatype = self.iri(kind, bytes)?;
+        if [RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&datatype.as_str()) {
             return Err(ReadError::Syntax("a datatype that needs no language tag"));
         }
+        self.terms.set_datatype(datatype)?;
         self.state = State::ItemComplete;
         Ok(Step::NEXT)
     }
