@@ -1,0 +1,83 @@
+//! Deep nesting takes heap, never stack.
+
+mod support;
+
+use rdf_n3_codec::{N3Reader, ReadError};
+use support::{LIMITS, Pieces};
+
+/// Runs on a stack of 1 MiB, and returns the number of items.
+fn count(document: String, limit: usize) -> Result<usize, ReadError> {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let input = Pieces::of(document.as_bytes(), 1 << 16);
+                    let mut reader = N3Reader::new(input, LIMITS).with_nesting_limit(limit);
+                    let mut items = 0;
+                    while reader.lend_item().await?.is_some() {
+                        items += 1;
+                    }
+                    Ok(items)
+                })
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// `open` and `close` around `middle`, `levels` times.
+fn nested(open: &str, middle: &str, close: &str, levels: usize) -> String {
+    format!("{}{middle}{} .", open.repeat(levels), close.repeat(levels))
+}
+
+const LEVELS: usize = 200_000;
+
+#[test]
+fn formulas() {
+    let document = nested("{ <urn:a> <urn:b> ", "<urn:c>", " }", LEVELS);
+    assert_eq!(count(document, LEVELS).unwrap(), 3 * LEVELS);
+}
+
+#[test]
+fn lists() {
+    let document = nested("(", "", ")", LEVELS);
+    assert_eq!(count(document, LEVELS).unwrap(), 2 * (LEVELS - 1));
+}
+
+#[test]
+fn property_lists() {
+    let document = nested("[ <urn:p> ", "1", " ]", LEVELS);
+    assert_eq!(count(document, LEVELS).unwrap(), LEVELS);
+}
+
+#[test]
+fn all_kinds_with_paths() {
+    let document = nested("( { [ <urn:p> <urn:x>!", "<urn:y>", " ] } )", LEVELS / 3);
+    assert!(count(document, LEVELS).unwrap() > LEVELS);
+}
+
+#[test]
+fn long_paths_and_lists_need_no_nesting() {
+    let path = format!("<urn:a>{} .", "!<urn:b>".repeat(LEVELS));
+    assert_eq!(count(path, 0).unwrap(), LEVELS);
+    let list = format!("({}) .", "1 ".repeat(LEVELS));
+    assert_eq!(count(list, 1).unwrap(), 2 * LEVELS);
+}
+
+#[test]
+fn the_limit_is_exact() {
+    for (open, close) in [("{ 1 2 ", " }"), ("(", ")"), ("[ 1 ", " ]")] {
+        assert!(count(nested(open, "3", close, 10), 10).is_ok());
+        let error = count(nested(open, "3", close, 11), 10).unwrap_err();
+        assert!(
+            matches!(error, ReadError::NestingLimit { limit: 10 }),
+            "{error:?}"
+        );
+    }
+    let levels = N3Reader::<&[u8]>::DEFAULT_NESTING_LIMIT + 1;
+    let deep = count(nested("(", "", ")", levels), levels - 1);
+    assert!(matches!(deep, Err(ReadError::NestingLimit { .. })));
+}

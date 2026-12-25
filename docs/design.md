@@ -30,14 +30,16 @@ The dropped syntax is an error in the current grammar, so no valid document
 changes its meaning because the reader accepts it. A caller that wants an error
 instead selects `Dialect::Current`.
 
-Two things differ between old and new N3 for text that both accept, or that would
-hide a mistake. There the current specification is the default, and a reader
-option selects the older behaviour:
+After `@keywords a, is, of .` only the listed words are keywords. All other bare words are
+names in the namespace of the empty prefix, and a keyword that is not listed needs `@`.
+
+Two rules need a choice:
 
 - `:a <= :b` is `:a log:impliedBy :b` in the current specification. Older tools read
   `:b log:implies :a`: `with_implied_by(ImpliedBy::ReversedImplies)`.
-- A name such as `:x` needs a declared empty prefix. Older tools fall back to
-  the base IRI and `#`: `with_implied_default_prefix(true)`.
+- `:x` without a declared empty prefix is the base IRI, `#` and `x`, if the caller
+  gave a base. The specification does not say so, but its test suite and older
+  tools do. `with_implied_default_prefix(false)` makes it an error.
 
 ## Items
 
@@ -125,6 +127,9 @@ name may go on after a period.
 
 ## Limits
 
+The input buffer has 2 KiB by default, set with `with_memory_budget`, and grows only to
+hold a longer token.
+
 | Limit | Default | Exceeded |
 | --- | --- | --- |
 | One token, and one resolved IRI | set by the caller | `TokenLimit` |
@@ -132,6 +137,7 @@ name may go on after a period.
 | Open formulas, lists and property lists | 10,000 | `NestingLimit` |
 | Text of terms held for open structures | 4 MiB, or 32 tokens if that is more | `HeldTextLimit` |
 | Quantified names in scope | 10,000 | `QuantifierLimit` |
+| Words that `@keywords` lists | 64 | `KeywordLimit` |
 
 Nesting uses the heap, never the call stack, so its limit may be raised freely.
 
