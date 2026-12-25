@@ -30,6 +30,9 @@ The dropped syntax is an error in the current grammar, so no valid document
 changes its meaning because the reader accepts it. A caller that wants an error
 instead selects `Dialect::Current`.
 
+After `@keywords a, is, of .` only the listed words are keywords. All other bare words are
+names in the namespace of the empty prefix, and a keyword that is not listed needs `@`.
+
 Two rules need a choice:
 
 - `:a <= :b` is `:a log:impliedBy :b` in the current specification. Older tools read

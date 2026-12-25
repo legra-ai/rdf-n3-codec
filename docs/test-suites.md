@@ -55,3 +55,30 @@ dropped. They are not counted above, but they show how older documents fare.
 | `04test_LanguageQ.n3`, `04test_query-survey-11.n3` | A variable with a language tag, `?D@de` |
 | `07test_biR.n3` | An arithmetic expression, `+ 4 - 29` |
 | `07test_utf8.n3` | Bytes that are not UTF-8 |
+
+## Comparison with RDFLib
+
+RDFLib 7.6.0 and this reader (with `ImpliedBy::ReversedImplies`) both read the 1,362
+documents of the N3 tests that are smaller than 200 KB:
+
+| | RDFLib reads it | RDFLib refuses it |
+| --- | --- | --- |
+| This reader reads it | 1,306 | 11 |
+| This reader refuses it | 12 | 33 |
+
+Of the 1,306, 1,297 give the same number of statements. In the other 9, RDFLib gives fewer.
+The two causes found are that it merges numbers whose spelling differs, and that it reads
+`[ = :x ]` as `:x` itself.
+
+RDFLib reads these 12 although the grammar does not allow them:
+
+| Documents | Syntax |
+| --- | --- |
+| Seven of the tests above with `_:` | A blank node without a label |
+| `cwm_other/strquot.n3` | The string escapes `\a` and `\v` |
+| `cwm_syntax/newline-in-uri.n3`, `cwm_syntax/space-in-uri.n3` | Whitespace in an IRI |
+| `cwm_syntax/qname-as-prefix-in-decl.n3` | `@prefix foo:bar <>.` |
+| `cwm_syntax/qvars4.n3` | `@forAll ?x` |
+
+The reader does not know the oldest forms that RDFLib still accepts: `:=`, `:-`, `{$ … $}` and
+`[= …]` as another name for a node.

@@ -29,10 +29,16 @@ impl Parser {
                 }
             }
             Kind::Word => {
-                if let Word::Keyword(keyword) = self.keywords.meaning(Self::text(bytes)?)
-                    && let Some(step) = self.begin_sparql_directive(keyword)
-                {
-                    return Ok(step);
+                let word = Self::text(bytes)?;
+                if let Word::Keyword(keyword) = self.keywords.meaning(word) {
+                    let step = if self.keywords.lists(word) {
+                        self.begin_directive(keyword)?
+                    } else {
+                        self.begin_sparql_directive(keyword)
+                    };
+                    if let Some(step) = step {
+                        return Ok(step);
+                    }
                 }
             }
             _ => {}

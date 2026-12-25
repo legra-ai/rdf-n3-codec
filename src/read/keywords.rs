@@ -92,11 +92,19 @@ impl Keywords {
         Ok(())
     }
 
+    /// Whether `@keywords` lists `word`. Then it means the same as with `@`.
+    pub(super) fn lists(&self, word: &str) -> bool {
+        self.listed
+            .as_ref()
+            .is_some_and(|listed| listed.iter().any(|known| **known == *word))
+    }
+
     pub(super) fn meaning(&self, word: &str) -> Word {
         let keyword = Keyword::parse_bare(word).map_or(Word::Unknown, Word::Keyword);
-        match &self.listed {
-            Some(listed) if !listed.iter().any(|known| **known == *word) => Word::Name,
-            _ => keyword,
+        if self.listed.is_some() && !self.lists(word) {
+            Word::Name
+        } else {
+            keyword
         }
     }
 }

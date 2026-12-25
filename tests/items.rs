@@ -276,6 +276,13 @@ async fn keywords_make_other_words_names() {
          \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>",
         ]
     );
+    // Listed, the words of directives need no `@` either.
+    let bare = read("@keywords prefix, forAll . prefix e: <urn:f:> . forAll x . x e:p y .").await;
+    assert_eq!(bare[1], "Written {0}: ?urn:e:x <urn:f:p> <urn:e:y>");
+    assert!(matches!(
+        error("forAll <urn:x> .").await,
+        ReadError::Syntax(_)
+    ));
     assert!(matches!(
         error(&format!("{P}x a y .")).await,
         ReadError::Syntax(_)
