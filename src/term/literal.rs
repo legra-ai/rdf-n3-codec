@@ -1,20 +1,45 @@
 //! Borrowed literals.
 
-use std::fmt;
+use std::{
+    fmt,
+    hash::{Hash, Hasher},
+};
 
-use rdf_structural_model::DatatypeOrigin;
+use rdf_structural_model::{DatatypeOrigin, LanguageTag};
 
 use super::IriView;
 
 /// A borrowed language tag, which the reader has checked.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct LanguageView<'a>(&'a str);
+///
+/// Two are equal if their spellings are; [`LanguageTag`] ignores case.
+#[derive(Clone, Copy, Debug)]
+pub struct LanguageView<'a>(&'a LanguageTag);
 
 impl<'a> LanguageView<'a> {
     /// The tag in the document's spelling.
     #[must_use]
-    pub const fn as_str(self) -> &'a str {
-        self.0
+    pub fn as_str(self) -> &'a str {
+        self.0.as_str()
+    }
+
+    /// An owned copy.
+    #[must_use]
+    pub fn to_tag(self) -> LanguageTag {
+        self.0.clone()
+    }
+}
+
+impl PartialEq for LanguageView<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for LanguageView<'_> {}
+
+impl Hash for LanguageView<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
     }
 }
 
@@ -42,7 +67,11 @@ impl<'a> LiteralView<'a> {
     }
 
     /// `datatype` is `rdf:langString`.
-    pub(crate) const fn tagged(lexical: &'a str, language: &'a str, datatype: IriView<'a>) -> Self {
+    pub(crate) const fn tagged(
+        lexical: &'a str,
+        language: &'a LanguageTag,
+        datatype: IriView<'a>,
+    ) -> Self {
         Self {
             lexical,
             datatype,

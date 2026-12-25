@@ -1,7 +1,9 @@
 //! The terms that open structures hold: a stack in one text buffer.
 
+use std::{fmt::NumBuffer, sync::Arc};
+
 use iri_rfc3987::Iri;
-use rdf_structural_model::DatatypeOrigin;
+use rdf_structural_model::{DatatypeOrigin, LanguageTag};
 
 use crate::{
     ReadError,
@@ -25,10 +27,8 @@ pub(super) enum Shape {
     Literal(Vocabulary),
     /// The text is the lexical form, and the IRI the datatype.
     Typed,
-    /// The text is the lexical form up to `lexical` bytes, then the tag.
-    Tagged {
-        lexical: usize,
-    },
+    /// The text is the lexical form, and the tag on the stack of tags.
+    Tagged,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +38,8 @@ struct Held {
     end: usize,
     /// How many IRIs this term and those below have.
     iris: usize,
+    /// How many language tags, likewise.
+    tags: usize,
 }
 
 /// A stack of terms.
@@ -48,6 +50,7 @@ pub(super) struct Terms {
     /// Parsed, so that a caller can own one without parsing it again.
     iris: Vec<Iri<String>>,
     iri_bytes: usize,
+    tags: Vec<Arc<LanguageTag>>,
     /// Buffers for the next IRIs.
     spare: Vec<String>,
     vocabulary: VocabularyIris,
@@ -68,6 +71,7 @@ impl Terms {
             terms: Vec::new(),
             iris: Vec::new(),
             iri_bytes: 0,
+            tags: Vec::new(),
             spare: Vec::new(),
             vocabulary: VocabularyIris::new(),
             limit,
@@ -79,8 +83,7 @@ impl Terms {
         self.terms.len()
     }
 
-    /// The text of the term that is being pushed or is on top. Appending to it
-    /// extends that term once [`Self::push`] or [`Self::retype`] follows.
+    /// Where the text of the next term is appended, before [`Self::push`].
     pub(super) const fn text_mut(&mut self) -> &mut String {
         &mut self.text
     }
@@ -93,6 +96,7 @@ impl Terms {
             start,
             end: self.text.len(),
             iris: self.iris.len(),
+            tags: self.tags.len(),
         });
         self.check()
     }
@@ -111,7 +115,20 @@ impl Terms {
     /// Makes the literal on top one with the datatype `iri`.
     pub(super) fn set_datatype(&mut self, iri: Iri<String>) -> Result<(), ReadError> {
         self.add_iri(iri);
-        self.retype(Shape::Typed)
+        if let Some(top) = self.terms.last_mut() {
+            top.shape = Shape::Typed;
+            top.iris = self.iris.len();
+        }
+        self.check()
+    }
+
+    /// Gives the literal on top a language tag.
+    pub(super) fn set_language(&mut self, tag: Arc<LanguageTag>) {
+        self.tags.push(tag);
+        if let Some(top) = self.terms.last_mut() {
+            top.shape = Shape::Tagged;
+            top.tags = self.tags.len();
+        }
     }
 
     fn add_iri(&mut self, iri: Iri<String>) {
@@ -119,8 +136,12 @@ impl Terms {
         self.iris.push(iri);
     }
 
-    /// Drops all IRIs but the first `count`, and keeps some of the buffers.
-    fn truncate_iris(&mut self, count: usize) {
+    /// Drops the IRIs and tags of terms that are gone, and keeps some of the
+    /// buffers.
+    fn truncate_names(&mut self) {
+        let last = self.terms.last();
+        let (count, tags) = last.map_or((0, 0), |last| (last.iris, last.tags));
+        self.tags.truncate(tags);
         while self.iris.len() > count {
             if let Some(iri) = self.iris.pop() {
                 self.iri_bytes -= iri.as_str().len();
@@ -134,26 +155,11 @@ impl Terms {
 
     /// Pushes a blank node without a label.
     pub(super) fn push_anonymous(&mut self, formula: FormulaId) -> Result<(), ReadError> {
-        use std::fmt::Write as _;
         self.anonymous += 1;
-        // Writing to a string cannot fail.
-        let _ = write!(self.text, "{}{}", BlankNodeView::ANONYMOUS, self.anonymous);
+        self.text.push_str(BlankNodeView::ANONYMOUS);
+        self.text
+            .push_str(self.anonymous.format_into(&mut NumBuffer::new()));
         self.push(Shape::Blank(formula))
-    }
-
-    /// The length of the top term's text.
-    pub(super) fn top_length(&self) -> usize {
-        self.terms.last().map_or(0, |top| top.end - top.start)
-    }
-
-    /// Changes the top term, whose text grew by what was appended since.
-    pub(super) fn retype(&mut self, shape: Shape) -> Result<(), ReadError> {
-        if let Some(top) = self.terms.last_mut() {
-            top.shape = shape;
-            top.end = self.text.len();
-            top.iris = self.iris.len();
-        }
-        self.check()
     }
 
     fn check(&self) -> Result<(), ReadError> {
@@ -166,26 +172,25 @@ impl Terms {
     /// Drops all terms but the first `count`.
     pub(super) fn truncate(&mut self, count: usize) {
         self.terms.truncate(count);
-        let last = self.terms.last();
-        let (end, iris) = last.map_or((0, 0), |last| (last.end, last.iris));
-        self.text.truncate(end);
-        self.truncate_iris(iris);
+        self.text
+            .truncate(self.terms.last().map_or(0, |last| last.end));
+        self.truncate_names();
     }
 
-    /// Moves the top term, which has no IRI, down to `index`, and drops the
+    /// Moves the top term, which has no IRI or tag, down to `index`, and drops the
     /// terms between.
     pub(super) fn collapse(&mut self, index: usize) {
         let from = self.terms[index].start;
         if let Some(top) = self.terms.last().copied() {
             self.text.drain(from..top.start);
             self.terms.truncate(index);
-            let iris = self.terms.last().map_or(0, |last| last.iris);
-            self.truncate_iris(iris);
+            self.truncate_names();
             self.terms.push(Held {
                 shape: top.shape,
                 start: from,
                 end: from + (top.end - top.start),
-                iris,
+                iris: self.iris.len(),
+                tags: self.tags.len(),
             });
         }
     }
@@ -222,11 +227,11 @@ impl Terms {
                 IriView::document(iri()),
                 DatatypeOrigin::Written,
             )),
-            Shape::Tagged { lexical } => {
-                let (lexical, language) = text.split_at(lexical);
-                let datatype = self.vocabulary(Vocabulary::LangString);
-                Term::Literal(LiteralView::tagged(lexical, language, datatype))
-            }
+            Shape::Tagged => Term::Literal(LiteralView::tagged(
+                text,
+                &self.tags[held.tags - 1],
+                self.vocabulary(Vocabulary::LangString),
+            )),
         }
     }
 }

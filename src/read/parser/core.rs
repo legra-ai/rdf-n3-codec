@@ -1,5 +1,9 @@
 //! The parser's parts.
 
+use std::sync::Arc;
+
+use rdf_structural_model::LanguageTag;
+
 use super::{
     emit::{After, Emit},
     frame::{Frame, Role, Structure},
@@ -32,8 +36,8 @@ pub(in crate::read) struct Parser {
     pub(super) quantifiers: Quantifiers,
     /// The label of the prefix being declared.
     pub(super) label: String,
-    /// The language tag that was checked last.
-    pub(super) language: String,
+    /// The language tag that was read last.
+    pub(super) language: Option<Arc<LanguageTag>>,
 }
 
 /// What a step did.
@@ -70,7 +74,7 @@ impl Parser {
             keywords: Keywords::default(),
             quantifiers: Quantifiers::new(options.quantifiers, options.held_bytes()),
             label: String::new(),
-            language: String::new(),
+            language: None,
             options,
         }
     }

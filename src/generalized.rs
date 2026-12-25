@@ -2,8 +2,8 @@
 
 use iri_rfc3987::Iri;
 use rdf_structural_model::{
-    BlankNodeId, GeneralizedTerm, GeneralizedTriple, LanguageTag, Literal, LiteralFacets,
-    LiteralMetadata, ModelError,
+    BlankNodeId, GeneralizedTerm, GeneralizedTriple, Literal, LiteralFacets, LiteralMetadata,
+    ModelError,
 };
 
 use crate::{
@@ -64,7 +64,7 @@ impl LiteralView<'_> {
                 self.lexical().to_owned(),
                 LiteralMetadata::new(
                     self.datatype().to_iri(),
-                    LiteralFacets::Language(LanguageTag::try_new(language.as_str().to_owned())?),
+                    LiteralFacets::Language(language.to_tag()),
                 ),
             ),
             None => Literal::typed(self.lexical(), self.datatype().to_iri()),

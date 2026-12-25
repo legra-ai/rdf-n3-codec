@@ -80,7 +80,9 @@ impl Names {
         }
         let iri = match Iri::parse_owned(buffer) {
             Ok(iri) => iri,
-            Err((_, text)) if self.prefixes.base().is_none() && IriRef::parse(text.as_str()).is_ok() => {
+            Err((_, text))
+                if self.prefixes.base().is_none() && IriRef::parse(text.as_str()).is_ok() =>
+            {
                 return Err(ReadError::RelativeIri {
                     reference: text.into(),
                 });

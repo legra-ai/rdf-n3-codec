@@ -113,6 +113,9 @@ impl Window {
                 return Ok(false);
             }
             let live = &self.buffer[self.start..self.filled];
+            if live.first().is_some_and(|byte| *byte > b'#') {
+                return Ok(true);
+            }
             let space = live
                 .iter()
                 .position(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
