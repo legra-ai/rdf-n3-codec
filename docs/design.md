@@ -1,0 +1,159 @@
+# Design
+
+This page says what a caller of this crate receives, how it streams, what bounds
+its memory, and how to map it to a library such as RDFLib. It was written before
+the reader and is kept true to it.
+
+## Which N3
+
+The reader follows the grammar of the
+[N3 Community Group](https://github.com/w3c-cg/N3) at commit
+`1d29dea774d3e5a97883ebbc8ab033a176ac11b5`, and its test suites at the same commit.
+Older documents use syntax that this grammar dropped.
+
+| Syntax | Current grammar | This reader |
+| --- | --- | --- |
+| `{ … }` formulas in any position | yes | yes |
+| `?x` variables | yes | yes |
+| Lists and literals in any position | yes | yes |
+| Paths `:a!:b^:c` | yes | yes |
+| `=`, `=>`, `<=` | yes | yes |
+| `is … of`, `has` | yes | yes |
+| `<- :p` for an inverse predicate | yes, new | yes |
+| `[ id :x … ]` IRI property lists | yes, new | yes |
+| `PREFIX`, `BASE` | yes, new | yes |
+| `@a`, `@is`, `@of`, `@has`, `@true`, `@false` | dropped | yes |
+| `@forAll`, `@forSome` | dropped | yes |
+| `@keywords` | dropped | yes |
+
+The dropped syntax is an error in the current grammar, so no valid document
+changes its meaning because the reader accepts it. A caller that wants an error
+instead selects `Dialect::Current`.
+
+Two things differ between old and new N3 for text that both accept, or that would
+hide a mistake. There the current specification is the default, and a reader
+option selects the older behaviour:
+
+- `:a <= :b` is `:a log:impliedBy :b` in the current specification. Older tools read
+  `:b log:implies :a`: `with_implied_by(ImpliedBy::ReversedImplies)`.
+- A name such as `:x` needs a declared empty prefix. Older tools fall back to
+  the base IRI and `#`: `with_implied_default_prefix(true)`.
+
+## Items
+
+A pull returns one item:
+
+| Item | Meaning |
+| --- | --- |
+| `Statement` | Subject, predicate and object, the formula they belong to, and why the statement exists |
+| `FormulaStart` | A formula opens, inside the formula `parent` |
+| `FormulaEnd` | The formula is complete |
+| `Quantifier` | `@forAll` or `@forSome` declares a name in a formula |
+
+### Formulas
+
+Every formula has a `FormulaId`, a number that is unique within the document. The
+document itself is `FormulaId::DOCUMENT`. A formula used as a term is
+`Term::Formula(id)`.
+
+The statements of a formula are **not** collected. They stream like all others,
+between the formula's start and end, and each names its formula. So
+`:a :says { :x :y :z } .` arrives as
+
+1. `FormulaStart` 1 in the document
+2. `Statement` `:x :y :z` in formula 1
+3. `FormulaEnd` 1
+4. `Statement` `:a :says` formula 1, in the document
+
+A formula is always complete before the statement that uses it. An empty formula
+arrives as a start and an end. A formula of any size takes the same memory; only
+the nesting depth counts.
+
+### Variables
+
+`?x` is a variable with the name `x` and the kind `Quick`. The specification gives
+it the whole document as its scope.
+
+A name after `@forAll` or `@forSome` is an IRI in the text. From there to the end of
+the formula with the declaration, and inside its nested formulas, that IRI is a
+variable of the kind `Universal` or `Existential`. Its name is the full IRI, and it
+says which formula declared it.
+
+### Blank nodes
+
+A blank node keeps its label. In N3 a blank node belongs to the formula it is written
+in: `_:x` in two formulas is two nodes. `BlankNode` therefore carries its formula,
+and two blank nodes are equal only if both agree. Nodes without a label (`[ ]`,
+lists, paths) get one that no document can write.
+
+### Lists, paths and property lists
+
+These have no terms of their own. As in RDF, a list is a chain of `rdf:first` and
+`rdf:rest` statements, and `()` is `rdf:nil`. The path `:a!:b` is a new blank node with
+the statement `:a :b` node, and `:a^:b` one with node `:b :a`. These statements belong to
+the formula in which the list or path stands, and arrive before the statement that
+uses it.
+
+`Statement::origin` tells them apart from statements that the document wrote out:
+`Written`, `List` or `Path`. So nothing is lost: a caller with list terms can put them
+together again.
+
+### Literals
+
+Lexical forms are never changed: `1e3` stays `1e3`. A literal says whether the document
+wrote its datatype (`"a"^^xsd:string`) or the syntax implied it (`"a"`, `1`, `true`).
+
+## Streaming
+
+The caller supplies an `AsyncRead`. The reader does no other I/O and starts no
+task. It reads only when the bytes it has do not finish an item, so a slow consumer
+slows the source.
+
+The parser is a push-down automaton. It takes one token, changes its state, and may
+return an item. All state between tokens is explicit, so the parser never has to undo
+a step when the input runs out in the middle of a statement, and a pull that is
+dropped while it waits loses nothing.
+
+Terms that a later item needs (a subject through its predicate list, for example)
+always end in the reverse order of their beginning. They live in one stack-shaped
+text buffer, and items borrow from it until the next pull. Once the buffer is warm,
+a term takes no allocation.
+
+A statement is returned as soon as the text shows that it is complete. `:a :b "c" .` is
+complete at the period. For `:a :b :c.` the reader needs one more byte, because a
+name may go on after a period.
+
+## Limits
+
+| Limit | Default | Exceeded |
+| --- | --- | --- |
+| One token, and one resolved IRI | set by the caller | `TokenLimit` |
+| Declared prefixes | set by the caller | `PrefixLimit` |
+| Open formulas, lists and property lists | 10,000 | `NestingLimit` |
+| Text of terms held for open structures | 4 MiB, or 32 tokens if that is more | `HeldTextLimit` |
+| Quantified names in scope | 10,000 | `QuantifierLimit` |
+
+Nesting uses the heap, never the call stack, so its limit may be raised freely.
+
+## Mapping to RDFLib
+
+| Reader | RDFLib |
+| --- | --- |
+| `FormulaStart { formula, .. }` | Make a `QuotedGraph` with a new `BNode` identifier in the same store, and keep it under `formula` |
+| `Statement` in `FormulaId::DOCUMENT` | `graph.add(…)` |
+| `Statement` in another formula | `quoted[formula].add(…)` |
+| `Term::Formula(id)` | `quoted[id]` |
+| `FormulaEnd` | Nothing; no statement will follow for it |
+| `Quick` variable `x` | `Variable("x")` |
+| `Universal` variable | `Variable(…)` of its name, the full IRI. RDFLib keeps only the part after `#` if there is one |
+| `Existential` variable | One `BNode` for each name and declaring formula |
+| Blank node | One `BNode` for each label and formula |
+| `=`, `=>` | `owl:sameAs`, `log:implies`, already expanded |
+| `<=` | Set `ImpliedBy::ReversedImplies` |
+
+RDFLib refuses a formula as a predicate; the reader returns it.
+
+## Writer
+
+The writer is a later step. It takes the same items in the same order, so a reader can
+feed it directly.

@@ -1,0 +1,2 @@
+# Preserve the formatting and line endings of the byte-for-byte test fixtures.
+tests/suite/** -text -whitespace

@@ -1,0 +1,19 @@
+[package]
+name = "rdf-n3-codec"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.99.1"
+description = "Async streaming Notation3 (N3) codec"
+repository = "https://github.com/legra-ai/rdf-n3-codec"
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["rdf", "n3", "notation3", "semantic-web", "linked-data"]
+categories = ["parser-implementations", "encoding"]
+include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
