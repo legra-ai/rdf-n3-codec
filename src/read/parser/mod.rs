@@ -1,0 +1,22 @@
+//! The parser: takes one token at a time and may give an item for it.
+//!
+//! It is a push-down automaton. [`State`](state::State) says what may come
+//! next, and one [`Frame`](frame::Frame) for each open formula, list and
+//! property list says what to go back to.
+
+mod core;
+mod directive;
+mod emit;
+mod formula;
+mod frame;
+mod item;
+mod list;
+mod literal;
+mod objects;
+mod run;
+mod state;
+mod verb;
+
+pub(super) use core::Parser;
+pub(super) use emit::Emit;
+pub(super) use run::Progress;
