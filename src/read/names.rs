@@ -14,8 +14,6 @@ pub(super) struct Names {
     implied: Option<Iri<String>>,
     prefix_limit: usize,
     iri_limit: usize,
-    /// A buffer for one IRI.
-    scratch: String,
 }
 
 impl Names {
@@ -25,7 +23,6 @@ impl Names {
             implied: None,
             prefix_limit,
             iri_limit,
-            scratch: String::new(),
         }
     }
 
@@ -53,7 +50,7 @@ impl Names {
                 limit: self.prefix_limit,
             });
         }
-        let namespace = self.resolved(text)?;
+        let namespace = self.reference(text, String::new())?;
         let label = PrefixLabel::try_new(label.to_owned())
             .map_err(|_| ReadError::Syntax("a prefix label"))?;
         self.prefixes
@@ -64,50 +61,45 @@ impl Names {
 
     /// Makes the reference `text` the base.
     pub(super) fn rebase(&mut self, text: &str) -> Result<(), ReadError> {
-        let base = self.resolved(text)?;
+        let base = self.reference(text, String::new())?;
         self.set_base(base);
         Ok(())
     }
 
-    fn resolved(&mut self, text: &str) -> Result<Iri<String>, ReadError> {
-        let mut iri = String::new();
-        self.reference(text, &mut iri)?;
-        Iri::parse_owned(iri).map_err(|(_, text)| ExpansionError::InvalidIri { text }.into())
-    }
-
-    /// Appends the IRI for the reference `text`, which may have escapes.
-    pub(super) fn reference(&mut self, text: &str, iri: &mut String) -> Result<(), ReadError> {
-        let from = iri.len();
+    /// The IRI for the reference `text`, which may have escapes, in `buffer`.
+    pub(super) fn reference(
+        &self,
+        text: &str,
+        mut buffer: String,
+    ) -> Result<Iri<String>, ReadError> {
+        buffer.clear();
         if memchr::memchr(b'\\', text.as_bytes()).is_some() {
-            self.scratch.clear();
-            Escapes::Iri.decode_into(text, &mut self.scratch)?;
-            Self::absolute(&self.prefixes, &self.scratch, iri)?;
+            Escapes::Iri.decode_into(text, &mut buffer)?;
         } else {
-            Self::absolute(&self.prefixes, text, iri)?;
+            buffer.push_str(text);
         }
-        self.check(iri.len() - from)
+        let iri = match Iri::parse_owned(buffer) {
+            Ok(iri) => iri,
+            Err((_, text))
+                if self.prefixes.base().is_none() && IriRef::parse(text.as_str()).is_ok() =>
+            {
+                return Err(ReadError::RelativeIri {
+                    reference: text.into(),
+                });
+            }
+            Err((_, text)) => self.prefixes.resolve(&text)?,
+        };
+        self.check(iri)
     }
 
-    fn absolute(prefixes: &PrefixMap, text: &str, iri: &mut String) -> Result<(), ReadError> {
-        if Iri::parse(text).is_ok() {
-            iri.push_str(text);
-        } else if prefixes.base().is_none() && IriRef::parse(text).is_ok() {
-            return Err(ReadError::RelativeIri {
-                reference: text.into(),
-            });
-        } else {
-            iri.push_str(prefixes.resolve(text)?.as_str());
-        }
-        Ok(())
-    }
-
-    /// Appends the IRI for `prefix:local`, a name that the scanner accepted.
+    /// The IRI for `prefix:local`, a name that the scanner accepted, in
+    /// `buffer`.
     pub(super) fn expand(
-        &mut self,
+        &self,
         prefix: &str,
         local: &str,
-        iri: &mut String,
-    ) -> Result<(), ReadError> {
+        buffer: String,
+    ) -> Result<Iri<String>, ReadError> {
         let Some(namespace) = self
             .prefixes
             .get(prefix)
@@ -124,7 +116,6 @@ impl Names {
             }
             .into());
         };
-        let buffer = std::mem::take(&mut self.scratch);
         let expanded = if memchr::memchr(b'\\', local.as_bytes()).is_some() {
             let suffix = LocalGrammar::PnLocal
                 .unescape(local)
@@ -134,12 +125,7 @@ impl Names {
             namespace.with_suffix_in(local, buffer)
         };
         match expanded {
-            Ok(expanded) => {
-                iri.push_str(expanded.as_str());
-                let length = expanded.as_str().len();
-                self.scratch = expanded.into_string();
-                self.check(length)
-            }
+            Ok(iri) => self.check(iri),
             Err(_) => Err(ExpansionError::InvalidIri {
                 text: format!("{}{local}", namespace.as_str()),
             }
@@ -160,12 +146,12 @@ impl Names {
         Ok(())
     }
 
-    const fn check(&self, length: usize) -> Result<(), ReadError> {
-        if length > self.iri_limit {
+    fn check(&self, iri: Iri<String>) -> Result<Iri<String>, ReadError> {
+        if iri.as_str().len() > self.iri_limit {
             return Err(ReadError::TokenLimit {
                 limit: self.iri_limit,
             });
         }
-        Ok(())
+        Ok(iri)
     }
 }

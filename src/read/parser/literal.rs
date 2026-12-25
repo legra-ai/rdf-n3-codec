@@ -1,6 +1,8 @@
 //! Strings, with their language tags and datatypes.
 
-use rdf_structural_model::LanguageTag;
+use std::sync::Arc;
+
+use rdf_structural_model::{LanguageTag, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
 
 use super::{Parser, core::Step, state::State};
 use crate::{
@@ -24,11 +26,8 @@ impl Parser {
                 Ok(Step::NEXT)
             }
             Kind::Language => {
-                let tag = Self::text(&bytes[1..])?;
-                self.check_language(tag)?;
-                let lexical = self.terms.top_length();
-                self.terms.text_mut().push_str(tag);
-                self.terms.retype(Shape::Tagged { lexical })?;
+                let tag = self.tag(Self::text(&bytes[1..])?)?;
+                self.terms.set_language(tag);
                 self.state = State::ItemComplete;
                 Ok(Step::NEXT)
             }
@@ -40,25 +39,23 @@ impl Parser {
     }
 
     pub(super) fn datatype(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
-        let lexical = self.terms.top_length();
-        self.append_iri(kind, bytes)?;
-        self.terms.retype(Shape::Typed { lexical })?;
-        let iri = self.terms.top_text().get(lexical..).unwrap_or_default();
-        if [Vocabulary::LangString, Vocabulary::DirLangString]
-            .iter()
-            .any(|tagged| tagged.as_str() == iri)
-        {
+        let datatype = self.iri(kind, bytes)?;
+        if [RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&datatype.as_str()) {
             return Err(ReadError::Syntax("a datatype that needs no language tag"));
         }
+        self.terms.set_datatype(datatype)?;
         self.state = State::ItemComplete;
         Ok(Step::NEXT)
     }
 
-    fn check_language(&mut self, tag: &str) -> Result<(), ReadError> {
-        if self.language != tag {
-            LanguageTag::try_new(tag.to_owned()).map_err(ReadError::Language)?;
-            tag.clone_into(&mut self.language);
+    /// The tag that `text` spells, shared if it is the one before.
+    fn tag(&mut self, text: &str) -> Result<Arc<LanguageTag>, ReadError> {
+        match &self.language {
+            Some(last) if last.as_str() == text => Ok(Arc::clone(last)),
+            _ => {
+                let tag = LanguageTag::try_new(text.to_owned()).map_err(ReadError::Language)?;
+                Ok(Arc::clone(self.language.insert(Arc::new(tag))))
+            }
         }
-        Ok(())
     }
 }
