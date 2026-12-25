@@ -286,23 +286,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
-name = "rdf-line-codec"
-version = "0.0.27"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9364e2ba942d478b98c1ed4ce9ebea0620a4bc226dfd0c2ecdd691cedb2c26d2"
-dependencies = [
- "borrow-or-share",
- "iri-rfc3987",
- "memchr",
- "memory-budget",
- "rdf-structural-model",
- "rdf-winnow",
- "thiserror",
- "tokio",
- "winnow",
-]
-
-[[package]]
 name = "rdf-n3-codec"
 version = "0.0.1"
 dependencies = [
@@ -312,9 +295,7 @@ dependencies = [
  "memory-budget",
  "oxrdf",
  "oxttl",
- "rdf-line-codec",
  "rdf-structural-model",
- "rdf-winnow",
  "tokio",
 ]
 
@@ -329,19 +310,6 @@ dependencies = [
  "rhusky",
  "serde",
  "thiserror",
-]
-
-[[package]]
-name = "rdf-winnow"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b468048ad373fc7ff9abd88444e9f77a9de393ca413e011949ad70212e68a30"
-dependencies = [
- "iri-namespace",
- "iri-rfc3987",
- "memchr",
- "rhusky",
- "winnow",
 ]
 
 [[package]]
@@ -612,13 +580,4 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link 0.101.0",
-]
-
-[[package]]
-name = "winnow"
-version = "1.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
-dependencies = [
- "memchr",
 ]

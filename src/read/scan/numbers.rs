@@ -1,7 +1,10 @@
 //! Numbers.
 
 use super::{Scan, Scanner};
-use crate::{read::lexeme::Kind, vocabulary::Vocabulary};
+use crate::{
+    read::lexeme::{Kind, Lexeme, Mode},
+    vocabulary::Vocabulary,
+};
 
 impl Scanner<'_> {
     /// `[+-]? [0-9]+`, `[+-]? [0-9]* '.' [0-9]+`, or either with an exponent;
@@ -62,5 +65,25 @@ impl Scanner<'_> {
             return Err(Self::MORE);
         }
         Ok((digits > 0).then_some(from + digits))
+    }
+}
+
+/// A number as a token, for the writer.
+pub(crate) struct NumberToken;
+
+impl NumberToken {
+    /// The datatype that `text` implies, if all of it is one number.
+    pub(crate) fn datatype(text: &str) -> Option<Vocabulary> {
+        let bytes = text.as_bytes();
+        if !matches!(bytes.first()?, b'0'..=b'9' | b'+' | b'-' | b'.') {
+            return None;
+        }
+        match Scanner::new(bytes, true, Mode::default(), 0).number() {
+            Scan::Token(Lexeme {
+                kind: Kind::Number(datatype),
+                length,
+            }) if length == bytes.len() => Some(datatype),
+            _ => None,
+        }
     }
 }

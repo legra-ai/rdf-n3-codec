@@ -1,7 +1,7 @@
 //! Items to hand out, as places on the stack of terms.
 
 use crate::{
-    item::{Item, Quantifier, Statement, StatementOrigin},
+    item::{Item, Quantifier, Statement, StatementForm, StatementOrigin},
     read::terms::Terms,
     term::{FormulaId, Term},
     vocabulary::Vocabulary,
@@ -59,6 +59,7 @@ pub(in crate::read) enum Emit {
         terms: [Place; 3],
         formula: FormulaId,
         origin: StatementOrigin,
+        form: StatementForm,
     },
 }
 
@@ -75,12 +76,14 @@ impl Emit {
                 terms: [subject, predicate, object],
                 formula,
                 origin,
+                form,
             } => Item::Statement(Statement {
                 subject: subject.term(terms),
                 predicate: predicate.term(terms),
                 object: object.term(terms),
                 formula,
                 origin,
+                form,
             }),
         })
     }

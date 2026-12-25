@@ -197,7 +197,7 @@ impl Terms {
 
     /// A vocabulary IRI.
     pub(super) const fn vocabulary(&self, iri: Vocabulary) -> IriView<'_> {
-        IriView::vocabulary(self.vocabulary.get(iri))
+        IriView::borrowed(self.vocabulary.get(iri))
     }
 
     pub(super) fn get(&self, index: usize) -> Term<'_> {
@@ -205,7 +205,7 @@ impl Terms {
         let text = &self.text[held.start..held.end];
         let iri = || &self.iris[held.iris - 1];
         match held.shape {
-            Shape::Iri => Term::Iri(IriView::document(iri())),
+            Shape::Iri => Term::Iri(IriView::owned(iri())),
             Shape::Vocabulary(iri) => Term::Iri(self.vocabulary(iri)),
             Shape::Blank(formula) => Term::BlankNode(BlankNodeView::new(formula, text)),
             Shape::Formula(formula) => Term::Formula(formula),
@@ -224,7 +224,7 @@ impl Terms {
             )),
             Shape::Typed => Term::Literal(LiteralView::typed(
                 text,
-                IriView::document(iri()),
+                IriView::owned(iri()),
                 DatatypeOrigin::Written,
             )),
             Shape::Tagged => Term::Literal(LiteralView::tagged(

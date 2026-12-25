@@ -4,10 +4,14 @@ use super::{
     Emit, Parser,
     core::Step,
     emit::{After, Place},
-    frame::Role,
+    frame::{Role, Structure},
     state::{State, VerbAfter},
 };
-use crate::{ReadError, item::StatementOrigin, read::lexeme::Kind};
+use crate::{
+    ReadError,
+    item::{StatementForm, StatementOrigin},
+    read::lexeme::Kind,
+};
 
 impl Parser {
     /// The object on top of the stack completes a statement.
@@ -26,6 +30,10 @@ impl Parser {
                 terms: [subject, base + 1, object].map(Place::Stack),
                 formula: self.formula,
                 origin: StatementOrigin::Written,
+                form: StatementForm {
+                    inverse: self.frame.reversed,
+                    nested: self.frame.structure == Structure::PropertyList,
+                },
             }),
         }
     }

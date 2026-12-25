@@ -6,4 +6,5 @@ mod quoted;
 mod scanner;
 mod symbols;
 
+pub(crate) use numbers::NumberToken;
 pub(super) use scanner::{Scan, Scanner};

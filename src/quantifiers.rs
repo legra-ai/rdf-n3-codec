@@ -2,10 +2,14 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use crate::{
-    ReadError,
-    term::{FormulaId, VariableKind},
-};
+use crate::term::{FormulaId, VariableKind};
+
+/// The limit that a declaration exceeds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum QuantifierLimit {
+    Names(usize),
+    Bytes(usize),
+}
 
 #[derive(Debug)]
 struct Declared {
@@ -18,7 +22,7 @@ struct Declared {
 
 /// The declarations in scope, innermost last.
 #[derive(Debug)]
-pub(super) struct Quantifiers {
+pub(crate) struct Quantifiers {
     declared: Vec<Declared>,
     latest: HashMap<Arc<str>, usize>,
     limit: usize,
@@ -28,7 +32,7 @@ pub(super) struct Quantifiers {
 }
 
 impl Quantifiers {
-    pub(super) fn new(limit: usize, byte_limit: usize) -> Self {
+    pub(crate) fn new(limit: usize, byte_limit: usize) -> Self {
         Self {
             declared: Vec::new(),
             latest: HashMap::new(),
@@ -38,11 +42,11 @@ impl Quantifiers {
         }
     }
 
-    pub(super) const fn limit(&mut self, limit: usize) {
+    pub(crate) const fn limit(&mut self, limit: usize) {
         self.limit = limit;
     }
 
-    pub(super) fn get(&self, name: &str) -> Option<(VariableKind, FormulaId)> {
+    pub(crate) fn get(&self, name: &str) -> Option<(VariableKind, FormulaId)> {
         if self.declared.is_empty() {
             return None;
         }
@@ -50,20 +54,18 @@ impl Quantifiers {
         Some((declared.kind, declared.scope))
     }
 
-    pub(super) fn declare(
+    pub(crate) fn declare(
         &mut self,
         name: &str,
         kind: VariableKind,
         scope: FormulaId,
-    ) -> Result<(), ReadError> {
+    ) -> Result<(), QuantifierLimit> {
         if self.declared.len() >= self.limit {
-            return Err(ReadError::QuantifierLimit { limit: self.limit });
+            return Err(QuantifierLimit::Names(self.limit));
         }
         self.bytes += name.len();
         if self.bytes > self.byte_limit {
-            return Err(ReadError::HeldTextLimit {
-                limit: self.byte_limit,
-            });
+            return Err(QuantifierLimit::Bytes(self.byte_limit));
         }
         let name: Arc<str> = name.into();
         let hidden = self.latest.insert(Arc::clone(&name), self.declared.len());
@@ -77,7 +79,7 @@ impl Quantifiers {
     }
 
     /// Ends the declarations of a formula.
-    pub(super) fn close(&mut self, formula: FormulaId) {
+    pub(crate) fn close(&mut self, formula: FormulaId) {
         while let Some(last) = self.declared.pop_if(|last| last.scope == formula) {
             self.bytes -= last.name.len();
             match last.hidden {

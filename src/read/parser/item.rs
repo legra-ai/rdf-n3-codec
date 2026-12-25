@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     ReadError,
-    item::StatementOrigin,
+    item::{StatementForm, StatementOrigin},
     read::{
         keywords::{Keyword, Word},
         lexeme::Kind,
@@ -125,6 +125,7 @@ impl Parser {
             terms: [subject, step, object].map(Place::Stack),
             formula: self.formula,
             origin: StatementOrigin::Path,
+            form: StatementForm::default(),
         }))
     }
 

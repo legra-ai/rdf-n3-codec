@@ -2,8 +2,8 @@
 
 mod support;
 
-use rdf_n3_codec::{N3Reader, ReadError};
-use support::{LIMITS, Pieces};
+use rdf_n3_codec::{N3Reader, N3Writer, ReadError, WriteLimits};
+use support::{LIMITS, Pieces, copy};
 
 /// Runs on a stack of 1 MiB, and returns the number of items.
 fn count(document: String, limit: usize) -> Result<usize, ReadError> {
@@ -26,6 +26,44 @@ fn count(document: String, limit: usize) -> Result<usize, ReadError> {
         .unwrap()
         .join()
         .unwrap()
+}
+
+/// Reads and writes on a stack of 1 MiB, and returns the text.
+fn copied(document: String) -> String {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let mut reader =
+                        N3Reader::new(document.as_bytes(), LIMITS).with_nesting_limit(LEVELS);
+                    let limits = WriteLimits {
+                        held_bytes: LIMITS.token_bytes.saturating_mul(LIMITS.token_bytes),
+                        prefixes: 0,
+                    };
+                    let writer = N3Writer::new(Vec::new(), limits).with_nesting_limit(LEVELS);
+                    String::from_utf8(copy(&mut reader, writer).await.unwrap()).unwrap()
+                })
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn deep_items_are_written() {
+    let formulas = nested("{ <urn:a> <urn:b> ", "<urn:c>", " . }", LEVELS);
+    assert_eq!(copied(formulas.clone()), format!("{formulas}\n"));
+    let first = nested("{ ", "<urn:a> <urn:b> <urn:c>", " . }", LEVELS);
+    assert_eq!(copied(first.clone()), format!("{first}\n"));
+    let lists = nested("( ", "()", " )", LEVELS);
+    assert_eq!(copied(lists.clone()), format!("{lists}\n"));
+    let long = format!("( {}) .", "1 ".repeat(LEVELS));
+    assert_eq!(copied(long.clone()), format!("{long}\n"));
+    let all = nested("( { [ <urn:p> <urn:x>!", "<urn:y>", " ] } )", LEVELS / 3);
+    assert!(copied(all).len() > LEVELS);
 }
 
 /// `open` and `close` around `middle`, `levels` times.

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     ReadError,
-    item::StatementOrigin,
+    item::{StatementForm, StatementOrigin},
     read::{lexeme::Kind, terms::Shape},
     vocabulary::Vocabulary,
 };
@@ -81,6 +81,7 @@ impl Parser {
                 terms: [Place::Stack(node), Place::Vocabulary(predicate), object],
                 formula: self.formula,
                 origin: StatementOrigin::List,
+                form: StatementForm::default(),
             }),
         }
     }
