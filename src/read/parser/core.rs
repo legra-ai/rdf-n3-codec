@@ -13,7 +13,8 @@ use crate::{
     ReadError,
     item::Item,
     options::{Dialect, ReadOptions},
-    read::{keywords::Keywords, names::Names, quantifiers::Quantifiers, terms::Terms},
+    quantifiers::Quantifiers,
+    read::{keywords::Keywords, names::Names, terms::Terms},
     term::FormulaId,
 };
 

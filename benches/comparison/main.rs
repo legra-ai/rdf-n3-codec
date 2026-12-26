@@ -1,4 +1,5 @@
-//! Time and peak heap use of reading N3, against oxttl's `N3Parser`.
+//! Time and peak heap use of reading N3, against oxttl's `N3Parser`, and of
+//! reading and writing, against that and its `TurtleSerializer`.
 //!
 //! Run with `cargo bench --bench comparison`. `BENCH_BLOCKS` sets the size of
 //! the generated documents, and `BENCH_FILE` names one more document. Without
@@ -24,6 +25,7 @@ fn main() {
     for document in Document::all() {
         let measurements: Vec<Measurement> = Subject::ALL
             .into_iter()
+            .filter(|subject| subject.takes(&document))
             .filter(|subject| only.as_deref().is_none_or(|only| only == subject.name()))
             .map(|subject| {
                 let measurement = Measurement::take(&ALLOCATOR, subject, &document);

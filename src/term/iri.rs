@@ -7,7 +7,7 @@ use std::{
 
 use iri_rfc3987::Iri;
 
-/// A borrowed absolute IRI, which the reader has validated.
+/// A borrowed absolute IRI: valid, as only an [`Iri`] makes one.
 ///
 /// Two are equal if their texts are.
 #[derive(Clone, Copy, Debug)]
@@ -16,17 +16,17 @@ pub struct IriView<'a>(Source<'a>);
 /// The parsed IRI: owning it need not parse it again.
 #[derive(Clone, Copy, Debug)]
 enum Source<'a> {
-    Document(&'a Iri<String>),
-    Vocabulary(&'a Iri<&'static str>),
+    Owned(&'a Iri<String>),
+    Borrowed(&'a Iri<&'a str>),
 }
 
 impl<'a> IriView<'a> {
-    pub(crate) const fn document(iri: &'a Iri<String>) -> Self {
-        Self(Source::Document(iri))
+    pub(crate) const fn owned(iri: &'a Iri<String>) -> Self {
+        Self(Source::Owned(iri))
     }
 
-    pub(crate) const fn vocabulary(iri: &'a Iri<&'static str>) -> Self {
-        Self(Source::Vocabulary(iri))
+    pub(crate) const fn borrowed(iri: &'a Iri<&'a str>) -> Self {
+        Self(Source::Borrowed(iri))
     }
 
     /// The IRI's text.
@@ -34,8 +34,8 @@ impl<'a> IriView<'a> {
     #[must_use]
     pub fn as_str(self) -> &'a str {
         match self.0 {
-            Source::Document(iri) => iri.as_str(),
-            Source::Vocabulary(iri) => iri.as_str(),
+            Source::Owned(iri) => iri.as_str(),
+            Source::Borrowed(iri) => iri.as_str(),
         }
     }
 
@@ -44,9 +44,21 @@ impl<'a> IriView<'a> {
     #[must_use]
     pub fn to_iri(self) -> Iri<String> {
         match self.0 {
-            Source::Document(iri) => iri.clone(),
-            Source::Vocabulary(iri) => iri.to_owned(),
+            Source::Owned(iri) => iri.clone(),
+            Source::Borrowed(iri) => iri.to_owned(),
         }
+    }
+}
+
+impl<'a> From<&'a Iri<String>> for IriView<'a> {
+    fn from(iri: &'a Iri<String>) -> Self {
+        Self::owned(iri)
+    }
+}
+
+impl<'a> From<&'a Iri<&'a str>> for IriView<'a> {
+    fn from(iri: &'a Iri<&'a str>) -> Self {
+        Self::borrowed(iri)
     }
 }
 

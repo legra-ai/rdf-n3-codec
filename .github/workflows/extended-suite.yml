@@ -42,7 +42,7 @@ jobs:
       - name: Run the suites
         env:
           N3_TESTS: ${{ github.workspace }}/n3/tests
-        run: cargo test --locked --release --test suites -- --include-ignored
+        run: cargo test --locked --release --no-fail-fast --test suites --test round_trips --test writer -- --include-ignored
 
   benchmark:
     runs-on: ubuntu-latest

@@ -13,6 +13,12 @@ impl FormulaId {
     /// The document, the outermost formula.
     pub const DOCUMENT: Self = Self(0);
 
+    /// The formula with this number, for a document that the caller writes.
+    #[must_use]
+    pub const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
     /// The formula's number; the document has 0.
     #[must_use]
     pub const fn get(self) -> u64 {

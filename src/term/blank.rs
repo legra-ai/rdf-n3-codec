@@ -19,7 +19,9 @@ impl<'a> BlankNodeView<'a> {
     /// a label with `[`, so they never meet a label of the document.
     pub(crate) const ANONYMOUS: &'static str = "[]";
 
-    pub(crate) const fn new(formula: FormulaId, label: &'a str) -> Self {
+    /// The node with `label`, without `_:`, in `formula`.
+    #[must_use]
+    pub const fn new(formula: FormulaId, label: &'a str) -> Self {
         Self { formula, label }
     }
 

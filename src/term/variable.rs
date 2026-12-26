@@ -22,7 +22,11 @@ pub struct VariableView<'a> {
 }
 
 impl<'a> VariableView<'a> {
-    pub(crate) const fn new(kind: VariableKind, name: &'a str, scope: FormulaId) -> Self {
+    /// A variable. `name` is `x` for `?x`, whose scope is the document, and
+    /// otherwise the full IRI that a [`Quantifier`](crate::Quantifier) declares
+    /// in `scope`.
+    #[must_use]
+    pub const fn new(kind: VariableKind, name: &'a str, scope: FormulaId) -> Self {
         Self { kind, name, scope }
     }
 

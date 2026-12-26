@@ -9,7 +9,7 @@ use rdf_structural_model::{DatatypeOrigin, LanguageTag};
 
 use super::IriView;
 
-/// A borrowed language tag, which the reader has checked.
+/// A borrowed language tag.
 ///
 /// Two are equal if their spellings are; [`LanguageTag`] ignores case.
 #[derive(Clone, Copy, Debug)]
@@ -53,11 +53,10 @@ pub struct LiteralView<'a> {
 }
 
 impl<'a> LiteralView<'a> {
-    pub(crate) const fn typed(
-        lexical: &'a str,
-        datatype: IriView<'a>,
-        origin: DatatypeOrigin,
-    ) -> Self {
+    /// A literal with a datatype but no language tag. `origin` says whether a
+    /// writer has to write the datatype out.
+    #[must_use]
+    pub const fn typed(lexical: &'a str, datatype: IriView<'a>, origin: DatatypeOrigin) -> Self {
         Self {
             lexical,
             datatype,
@@ -66,8 +65,9 @@ impl<'a> LiteralView<'a> {
         }
     }
 
-    /// `datatype` is `rdf:langString`.
-    pub(crate) const fn tagged(
+    /// A literal with a language tag. Its `datatype` is `rdf:langString`.
+    #[must_use]
+    pub const fn tagged(
         lexical: &'a str,
         language: &'a LanguageTag,
         datatype: IriView<'a>,

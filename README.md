@@ -1,6 +1,7 @@
 # rdf-n3-codec
 
-An async, streaming reader for [Notation3](https://w3c-cg.github.io/N3/spec/) (N3).
+An async, streaming reader and writer for
+[Notation3](https://w3c-cg.github.io/N3/spec/) (N3).
 
 N3 is Turtle with formulas, variables and rules. This crate reads all of it:
 formulas `{ … }` as formulas, `?x` as variables, and lists, literals and formulas in
@@ -15,9 +16,11 @@ every position of a statement.
   error with a position.
 - **It reads old and new N3**: the current grammar of the N3 Community Group, and what
   it dropped, such as `@forAll`, `@forSome` and `@keywords`.
+- **It writes what it reads.** The writer takes the reader's items, or yours, and puts
+  formulas and lists back in their place.
 
-The crate does no file or network I/O: the caller supplies an `AsyncRead`. A writer is
-planned.
+The crate does no file or network I/O: the caller supplies an `AsyncRead` and an
+`AsyncWrite`.
 
 ## Example
 
@@ -73,6 +76,47 @@ owned triple of
 the streaming, the limits, the older syntax, and how to map all of it to RDFLib's
 `QuotedGraph` and `Variable`.
 
+## Writing
+
+`N3Writer` takes the same items in the same order:
+
+```rust
+use std::num::NonZeroUsize;
+
+use iri_namespace::PrefixLabel;
+use iri_rfc3987::Iri;
+use rdf_n3_codec::{N3Reader, N3Writer, ReadLimits, WriteLimits};
+
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+let document = "<urn:ex:rule> <urn:ex:says> {
+    (?x ?y) <urn:ex:sum> 3 } , {} .";
+let size = NonZeroUsize::new(1 << 20).ok_or("zero")?;
+let mut reader = N3Reader::new(
+    document.as_bytes(),
+    ReadLimits { token_bytes: size, prefixes: 1_000 },
+);
+let mut writer = N3Writer::new(
+    Vec::new(),
+    WriteLimits { held_bytes: size, prefixes: 1_000 },
+);
+let namespace = Iri::parse_owned("urn:ex:".to_owned()).map_err(|(error, _)| error)?;
+writer.write_prefix(&PrefixLabel::try_new("")?, &namespace).await?;
+while let Some(item) = reader.lend_item().await? {
+    writer.write_item(&item).await?;
+}
+assert_eq!(
+    String::from_utf8(writer.finish().await?)?,
+    "@prefix : <urn:ex:> .\n:rule :says { ( ?x ?y ) :sum 3 . } , { } .\n",
+);
+# Ok(())
+# }
+```
+
+A slow sink slows the caller. Only text that waits for its place is held, up to
+`held_bytes`: open formulas, and formulas and lists that no statement has used yet.
+What N3 cannot say, such as a second use of a formula, is a typed error.
+
 ## Test suites
 
 CI runs the suites of the N3 Community Group at a pinned commit:
@@ -87,3 +131,6 @@ CI runs the suites of the N3 Community Group at a pinned commit:
 that does not pass, with its reason. Every document of the parser and Turtle suites is
 also read byte by byte, and the shorter ones cut in two at every place, with the same
 result.
+
+Every document of the three suites that the reader accepts, 1,411 in all, is also written
+and read again, with and without its prefixes, and says the same.

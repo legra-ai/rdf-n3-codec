@@ -5,6 +5,8 @@ use std::{fmt, io};
 use iri_namespace::ExpansionError;
 use rdf_structural_model::ModelError;
 
+use crate::quantifiers::QuantifierLimit;
+
 /// A failure of the source, the document, or a limit. Each stops the reader.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -92,6 +94,15 @@ impl std::error::Error for ReadError {
             Self::Name(error) => Some(error),
             Self::Language(error) => Some(error),
             _ => None,
+        }
+    }
+}
+
+impl From<QuantifierLimit> for ReadError {
+    fn from(limit: QuantifierLimit) -> Self {
+        match limit {
+            QuantifierLimit::Names(limit) => Self::QuantifierLimit { limit },
+            QuantifierLimit::Bytes(limit) => Self::HeldTextLimit { limit },
         }
     }
 }

@@ -11,6 +11,16 @@ pub struct ReadLimits {
     pub prefixes: usize,
 }
 
+/// Bounds on what the writer retains.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WriteLimits {
+    /// The most text that waits for its place: open formulas, and formulas and
+    /// lists that no statement has used yet.
+    pub held_bytes: NonZeroUsize,
+    /// The most prefixes that may be declared.
+    pub prefixes: usize,
+}
+
 /// Which syntax beside the current N3 grammar the reader accepts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Dialect {

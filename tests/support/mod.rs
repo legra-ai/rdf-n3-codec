@@ -2,7 +2,9 @@
 #![allow(dead_code, reason = "each test binary uses a part")]
 
 pub mod graph;
+pub mod make;
 pub mod manifest;
+pub mod shape;
 
 use std::{
     num::NonZeroUsize,
@@ -11,11 +13,16 @@ use std::{
 };
 
 use iri_rfc3987::Iri;
-use rdf_n3_codec::{Item, N3Reader, ReadError, ReadLimits};
-use tokio::io::{AsyncRead, ReadBuf};
+use rdf_n3_codec::{Item, N3Reader, N3Writer, ReadError, ReadLimits, WriteError, WriteLimits};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub const LIMITS: ReadLimits = ReadLimits {
     token_bytes: NonZeroUsize::new(1 << 22).unwrap(),
+    prefixes: 10_000,
+};
+
+pub const WRITE_LIMITS: WriteLimits = WriteLimits {
+    held_bytes: NonZeroUsize::new(1 << 24).unwrap(),
     prefixes: 10_000,
 };
 
@@ -105,4 +112,15 @@ pub async fn error(document: &str) -> ReadError {
     let mut reader = N3Reader::new(document.as_bytes(), LIMITS);
     let (items, error) = drain(&mut reader).await;
     error.unwrap_or_else(|| panic!("{document} is accepted: {items:?}"))
+}
+
+/// Writes all items of `reader` to `writer`.
+pub async fn copy<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    reader: &mut N3Reader<R>,
+    mut writer: N3Writer<W>,
+) -> Result<W, WriteError> {
+    while let Some(item) = reader.lend_item().await.unwrap() {
+        writer.write_item(&item).await?;
+    }
+    writer.finish().await
 }
