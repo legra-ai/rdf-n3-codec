@@ -13,7 +13,8 @@ every position of a statement.
   reader holds has a limit. Nesting takes heap, never stack.
 - **It loses nothing silently.** Lexical forms, blank node labels, and whether a
   datatype or a list was written or implied: all are there. Invalid input is a typed
-  error with a position. On request (`with_item_positions`), each item has one too.
+  error with a position. On request (`with_item_positions`), each item has one too, and
+  `with_comments` keeps the comments. A byte order mark at the start is skipped.
 - **It reads old and new N3**: the current grammar of the N3 Community Group, and what
   it dropped, such as `@forAll`, `@forSome` and `@keywords`.
 - **It writes what it reads.** The writer takes the reader's items, or yours, and puts

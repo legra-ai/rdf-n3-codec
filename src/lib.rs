@@ -18,7 +18,7 @@ pub use item::{Item, Quantifier, Statement, StatementForm, StatementOrigin};
 pub use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
 pub use options::{Dialect, ImpliedBy, ReadLimits, WriteLimits};
 pub use rdf_structural_model::{BlankNodeOrigin, DatatypeOrigin, DocumentPosition};
-pub use read::N3Reader;
+pub use read::{Comment, N3Reader};
 pub use term::{
     BlankNodeView, FormulaId, IriView, LanguageView, LiteralView, Term, VariableKind, VariableView,
 };
