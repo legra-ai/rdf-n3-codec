@@ -12,6 +12,7 @@ mod scan;
 mod source;
 mod terms;
 mod token_reader;
+mod triples;
 mod unbased;
 mod window;
 
@@ -20,3 +21,4 @@ pub(crate) use names::Names;
 pub use reader::N3Reader;
 pub(crate) use scan::NumberToken;
 pub use token_reader::N3TokenReader;
+pub(crate) use triples::HeldTriple;

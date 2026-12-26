@@ -46,7 +46,7 @@ impl Level {
             };
         if !settled
             || statement.origin == StatementOrigin::List
-            || matches!(statement.object, Term::Formula(_))
+            || matches!(statement.object, Term::Formula(_) | Term::Triple(_))
         {
             return None;
         }
@@ -103,14 +103,19 @@ impl Level {
         }
         spelling.plain_term(&statement.object, Role::Object, formula, text)?;
         self.added += text.len() - before;
-        let Some(open) = self.open.first_mut().filter(|_| join != Join::Object) else {
+        let Some(open) = self.open.first_mut() else {
             return Ok(());
         };
+        open.recent = false;
+        if join == Join::Object {
+            return Ok(());
+        }
         if join != Join::Predicate {
             open.hub.set(plain.subject);
         }
         open.predicate.set(plain.predicate);
         open.inverse = false;
+        open.annotated = false;
         Ok(())
     }
 }

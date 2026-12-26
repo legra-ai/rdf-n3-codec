@@ -8,7 +8,7 @@ use rdf_structural_model::{
 
 use crate::{
     item::Statement,
-    term::{BlankNodeView, FormulaId, LiteralView, Term, VariableKind, VariableView},
+    term::{BlankNodeView, FormulaId, LiteralView, Term, TripleView, VariableKind, VariableView},
 };
 
 /// The terms that N3 has and RDF has not.
@@ -64,7 +64,13 @@ impl LiteralView<'_> {
                 self.lexical().to_owned(),
                 LiteralMetadata::new(
                     self.datatype().to_iri(),
-                    LiteralFacets::Language(language.to_tag()),
+                    match self.direction() {
+                        None => LiteralFacets::Language(language.to_tag()),
+                        Some(direction) => LiteralFacets::Directional {
+                            language: language.to_tag(),
+                            direction,
+                        },
+                    },
                 ),
             ),
             None => Literal::typed(self.lexical(), self.datatype().to_iri()),
@@ -98,7 +104,23 @@ impl Term<'_> {
             Self::Literal(literal) => N3Term::Literal(literal.to_literal()?),
             Self::Variable(variable) => N3Term::Extension(variable.to_extension()),
             Self::Formula(formula) => N3Term::Extension(N3Extension::Formula(formula)),
+            Self::Triple(triple) => N3Term::Triple(Box::new(triple.to_generalized(scope)?)),
         })
+    }
+}
+
+impl TripleView<'_> {
+    /// An owned copy, with blank nodes in `scope`.
+    ///
+    /// # Errors
+    ///
+    /// None for a triple that a reader lent.
+    pub fn to_generalized(self, scope: &Iri<String>) -> Result<N3Triple, ModelError> {
+        Ok(N3Triple::new(
+            self.subject().to_generalized(scope)?,
+            self.predicate().to_generalized(scope)?,
+            self.object().to_generalized(scope)?,
+        ))
     }
 }
 

@@ -296,6 +296,7 @@ dependencies = [
  "oxrdf",
  "oxttl",
  "rdf-structural-model",
+ "rdf-turtle-codec",
  "rdf-winnow",
  "tokio",
 ]
@@ -311,6 +312,22 @@ dependencies = [
  "rhusky",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "rdf-turtle-codec"
+version = "0.0.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "013dd45925d246dfd80aeab56dff31aa6763a97c79a8eb5ddca40cd67c1ab0aa"
+dependencies = [
+ "borrow-or-share",
+ "iri-namespace",
+ "iri-rfc3987",
+ "memchr",
+ "memory-budget",
+ "rdf-structural-model",
+ "rdf-winnow",
+ "tokio",
 ]
 
 [[package]]

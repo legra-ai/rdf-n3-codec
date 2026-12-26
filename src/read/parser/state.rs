@@ -24,7 +24,9 @@ pub(super) enum Directive {
     Namespace { dot: bool },
     /// The IRI of `@base` or `BASE`.
     Base { dot: bool },
-    /// The period of `@prefix` and `@base`.
+    /// The string after `@version` or `VERSION`.
+    Version { dot: bool },
+    /// The period of `@prefix`, `@base` and `@version`.
     Dot,
     /// A name after `@forAll` or `@forSome`.
     Quantified(VariableKind),
@@ -34,6 +36,18 @@ pub(super) enum Directive {
     Keyword { first: bool },
     /// `,` or `.` after such a word.
     AfterKeyword,
+}
+
+/// What may come next where a triple gets a name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Naming {
+    /// The end of a triple in a term's place, or `~` in a reified one.
+    AfterTriple,
+    /// The name after `~`, or what follows if it has none.
+    Reifier,
+    /// `{|` after the reifier of a statement, or whatever may follow the
+    /// statement; `>>` in a reified triple.
+    AfterReifier,
 }
 
 /// What may come next.
@@ -63,6 +77,7 @@ pub(super) enum State {
     AfterObject,
     /// A list's member, or its end.
     Member,
+    Naming(Naming),
 }
 
 impl State {
@@ -73,6 +88,7 @@ impl State {
             separator: match self {
                 Self::AfterString | Self::AfterItem => object,
                 Self::AfterObject
+                | Self::Naming(_)
                 | Self::Directive(
                     Directive::Dot | Directive::AfterQuantified(_) | Directive::AfterKeyword,
                 ) => true,

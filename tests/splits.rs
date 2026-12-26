@@ -29,15 +29,18 @@ async fn every_split_gives_the_same_items() {
     let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite/");
     let web = "https://w3c.github.io/N3/tests/";
     let (mut documents, mut cuts) = (0, 0);
+    let mut manifests = vec![Manifest::turtle_12()];
     for (directory, file) in [
         ("N3Tests/", "manifest-parser.ttl"),
         ("TurtleTests/", "manifest.ttl"),
     ] {
-        let manifest = Manifest::read(
+        manifests.push(Manifest::read(
             &format!("{suite}{directory}"),
             file,
             &format!("{web}{directory}"),
-        );
+        ));
+    }
+    for manifest in manifests {
         for test in manifest.tests {
             let document = test.action.as_slice();
             let whole = read(document, &test.base).await;
@@ -54,7 +57,7 @@ async fn every_split_gives_the_same_items() {
             }
         }
     }
-    assert_eq!(documents, 527);
+    assert_eq!(documents, 636);
     assert!(cuts > 100_000, "{cuts}");
 }
 
@@ -77,6 +80,9 @@ async fn every_split_of_ambiguous_tokens() {
         ":a => :b . :a = :b . {:a => :b} => {} .",
         ":a^:b!:c^:d :e \"x\"^:f, \"y\"^^:g .",
         "@keywords a, is, of. x a y. x is y of z.",
+        "<<(:a :b<<(_:c :d 1)>>)>>:e\"x\"@en--ltr, << <<:a :b 1~:r>> :c ( )>> .",
+        ":a :b(1)~:r{|:c :d|}~{|:c{}|},(<<:a :b \"\"@x--rtl~>>(1)) . {} . {<x>:b 1} .",
+        "version '1' :a :b 1 . @version \"1\". :a :b 1 .",
         ":a :b \"open",
         ":a :b \"line\nfeed\" .",
         ":a :b <open",

@@ -1,20 +1,19 @@
 //! Punctuation and operators.
 
 use super::{Scan, Scanner};
-use crate::{ReadError, read::lexeme::Kind};
+use crate::read::lexeme::Kind;
 
 impl Scanner<'_> {
     pub(super) const fn symbol(byte: u8) -> Scan {
         let kind = match byte {
             b';' => Kind::Semicolon,
             b',' => Kind::Comma,
-            b'{' => Kind::OpenFormula,
             b'}' => Kind::CloseFormula,
             b'[' => Kind::OpenBracket,
             b']' => Kind::CloseBracket,
             b'(' => Kind::OpenList,
-            b')' => Kind::CloseList,
             b'!' => Kind::Forward,
+            b'~' => Kind::Tilde,
             _ => return Scan::expected("an N3 token"),
         };
         Scan::token(kind, 1)
@@ -28,6 +27,28 @@ impl Scanner<'_> {
             Scan::token(both, 2)
         } else {
             Scan::token(first, 1)
+        }
+    }
+
+    /// `both`, which this byte and `second` make. It starts nothing else.
+    pub(super) fn only_pair(self, second: u8, both: Kind, expected: &'static str) -> Scan {
+        if self.awaits(1) {
+            Self::MORE
+        } else if self.byte(1) == Some(second) {
+            Scan::token(both, 2)
+        } else {
+            Scan::expected(expected)
+        }
+    }
+
+    /// `)`, or `)>>`.
+    pub(super) fn close_parenthesis(self) -> Scan {
+        if self.awaits(1) || self.byte(1) == Some(b'>') && self.awaits(2) {
+            Self::MORE
+        } else if (self.byte(1), self.byte(2)) == (Some(b'>'), Some(b'>')) {
+            Scan::token(Kind::CloseTriple, 3)
+        } else {
+            Scan::token(Kind::CloseList, 1)
         }
     }
 
@@ -52,7 +73,9 @@ impl Scanner<'_> {
         match self.byte(1) {
             Some(b'=') => self.operator_or_iri(Kind::ImpliedBy),
             Some(b'-') => self.operator_or_iri(Kind::Inverse),
-            Some(b'<') => Scan::Fail(ReadError::Unsupported("RDF 1.2 triple terms")),
+            Some(b'<') if self.awaits(2) => Self::MORE,
+            Some(b'<') if self.byte(2) == Some(b'(') => Scan::token(Kind::OpenTriple, 3),
+            Some(b'<') => Scan::token(Kind::OpenReified, 2),
             _ => self.iri(),
         }
     }

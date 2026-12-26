@@ -11,6 +11,9 @@ pub enum StatementOrigin {
     List,
     /// A path `:a!:b` or `:a^:b` implies it.
     Path,
+    /// A reified triple `<< … >>`, or a reifier `~ :r` or an annotation
+    /// `{| … |}` of a statement implies it, as `rdf:reifies`.
+    Reification,
 }
 
 /// How the document writes a statement.
@@ -21,7 +24,8 @@ pub enum StatementOrigin {
 pub struct StatementForm {
     /// The object comes first: `o is p of s` or `o <- p s`.
     pub inverse: bool,
-    /// The statement stands in a property list `[ … ]`, not on its own.
+    /// The statement stands in a property list `[ … ]` or an annotation
+    /// `{| … |}`, not on its own.
     pub nested: bool,
 }
 

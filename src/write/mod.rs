@@ -1,6 +1,7 @@
 //! The encoder, which turns items into text, and the writer, which hands the
 //! text to a sink.
 
+mod annotation;
 mod encoder;
 mod error;
 mod fragment;

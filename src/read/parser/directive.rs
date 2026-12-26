@@ -18,16 +18,20 @@ impl Parser {
         let directive = match keyword {
             Keyword::Prefix => Directive::Label { dot: true },
             Keyword::Base => Directive::Base { dot: true },
+            Keyword::Version => {
+                self.extended("@version")?;
+                Directive::Version { dot: true }
+            }
             Keyword::ForAll => {
-                self.older("@forAll")?;
+                self.extended("@forAll")?;
                 Directive::Quantified(VariableKind::Universal)
             }
             Keyword::ForSome => {
-                self.older("@forSome")?;
+                self.extended("@forSome")?;
                 Directive::Quantified(VariableKind::Existential)
             }
             Keyword::Keywords => {
-                self.older("@keywords")?;
+                self.extended("@keywords")?;
                 self.keywords.begin();
                 Directive::Keyword { first: true }
             }
@@ -37,15 +41,22 @@ impl Parser {
         Ok(Some(Step::NEXT))
     }
 
-    /// `PREFIX` or `BASE`, which no period follows.
-    pub(super) fn begin_sparql_directive(&mut self, keyword: Keyword) -> Option<Step> {
+    /// `PREFIX`, `BASE` or `VERSION`, which no period follows.
+    pub(super) fn begin_sparql_directive(
+        &mut self,
+        keyword: Keyword,
+    ) -> Result<Option<Step>, ReadError> {
         let directive = match keyword {
             Keyword::Prefix => Directive::Label { dot: false },
             Keyword::Base => Directive::Base { dot: false },
-            _ => return None,
+            Keyword::Version => {
+                self.extended("VERSION")?;
+                Directive::Version { dot: false }
+            }
+            _ => return Ok(None),
         };
         self.state = State::Directive(directive);
-        Some(Step::NEXT)
+        Ok(Some(Step::NEXT))
     }
 
     #[inline(always)]
@@ -73,6 +84,16 @@ impl Parser {
             }
             (Directive::Namespace { .. } | Directive::Base { .. }, _) => {
                 return Err(ReadError::Syntax("an IRI in angle brackets"));
+            }
+            (Directive::Version { dot }, Kind::ShortString) => {
+                // Every version is read alike, but it must be a valid string.
+                let place = self.terms.len();
+                self.push_string(kind, bytes)?;
+                self.terms.truncate(place);
+                Self::after_sparql_or(dot)
+            }
+            (Directive::Version { .. }, _) => {
+                return Err(ReadError::Syntax("a version between single quotes"));
             }
             (Directive::Quantified(variable), _) => return self.quantify(variable, kind, bytes),
             (Directive::AfterQuantified(variable), Kind::Comma) => {

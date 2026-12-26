@@ -14,6 +14,7 @@ pub(super) enum Keyword {
     Id,
     Prefix,
     Base,
+    Version,
     Keywords,
     ForAll,
     ForSome,
@@ -32,6 +33,7 @@ impl Keyword {
             "id" => Self::Id,
             "prefix" => Self::Prefix,
             "base" => Self::Base,
+            "version" => Self::Version,
             "keywords" => Self::Keywords,
             "forAll" => Self::ForAll,
             "forSome" => Self::ForSome,
@@ -39,13 +41,15 @@ impl Keyword {
         })
     }
 
-    /// Bare `PREFIX` and `BASE` are written in any case.
+    /// Bare `PREFIX`, `BASE` and `VERSION` are written in any case.
     fn parse_bare(word: &str) -> Option<Self> {
         Self::parse(word).or_else(|| {
             if word.eq_ignore_ascii_case("prefix") {
                 Some(Self::Prefix)
             } else if word.eq_ignore_ascii_case("base") {
                 Some(Self::Base)
+            } else if word.eq_ignore_ascii_case("version") {
+                Some(Self::Version)
             } else {
                 None
             }

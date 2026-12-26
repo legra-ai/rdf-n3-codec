@@ -88,6 +88,7 @@ impl Parser {
             State::Of => self.of(token.kind, bytes),
             State::AfterObject => self.after_object(token.kind),
             State::Member => self.member(token.kind),
+            State::Naming(naming) => self.naming(naming, token.kind, bytes),
             // [`Self::run`] completes it before it looks at a token.
             State::ItemComplete => Ok(Step::AGAIN),
         }

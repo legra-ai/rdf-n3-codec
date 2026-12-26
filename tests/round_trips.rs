@@ -6,6 +6,7 @@ use iri_namespace::PrefixLabel;
 use rdf_n3_codec::{Dialect, N3Reader, N3Writer};
 use support::{
     LIMITS, WRITE_LIMITS,
+    document::Document,
     graph::Graph,
     iri,
     manifest::{Manifest, Test},
@@ -77,7 +78,8 @@ async fn check(test: &Test) -> usize {
         if first.graph.rows.len() <= LARGEST {
             assert!(first.graph.is_isomorphic(&second.graph), "{}", test.name);
         }
-        if !test.rejected && !first.text.contains("@for") {
+        let extended = ["@for", "<<(", "--ltr", "--rtl", " ~ "];
+        if !test.rejected && !extended.iter().any(|syntax| first.text.contains(syntax)) {
             let mut reader =
                 N3Reader::new(first.text.as_bytes(), LIMITS).with_dialect(Dialect::Current);
             while reader.lend_item().await.unwrap().is_some() {}
@@ -115,6 +117,26 @@ async fn n3_parser_suite() {
 async fn turtle_suite() {
     let suite = manifest(SUITE, "TurtleTests", "manifest.ttl");
     assert_eq!(check_all(suite).await, (297, 241));
+}
+
+#[tokio::test]
+async fn turtle_12_suite() {
+    assert_eq!(check_all(Manifest::turtle_12()).await, (109, 85));
+}
+
+/// Every construct in every combination.
+#[tokio::test]
+async fn random_documents() {
+    const HEADER: &str = "@prefix : <urn:e:> . @prefix a: <urn:e:a/> . \
+                          @prefix b: <http://e.org/b#> .\n";
+    for seed in 0..1_000 {
+        let document = Document::new(seed, HEADER, 1 + usize::try_from(seed % 9).unwrap()).text;
+        let first = copy(document.as_bytes(), None, &[]).await;
+        let first = first.unwrap_or_else(|| panic!("not N3:\n{document}"));
+        let second = copy(first.text.as_bytes(), None, &[]).await;
+        let second = second.unwrap_or_else(|| panic!("not N3:\n{document}\n{}", first.text));
+        assert_eq!(first.shape, second.shape, "{document}\n{}", first.text);
+    }
 }
 
 /// Needs the Community Group's `tests` directory in `N3_TESTS`.

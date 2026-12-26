@@ -2,7 +2,7 @@
 
 mod support;
 
-use rdf_n3_codec::{N3Reader, N3Writer, ReadError, WriteLimits};
+use rdf_n3_codec::{N3Reader, N3Writer, ReadError, TripleView, WriteLimits};
 use support::{LIMITS, Pieces, copy};
 
 /// Runs on a stack of 1 MiB, and returns the number of items.
@@ -118,4 +118,37 @@ fn the_limit_is_exact() {
     let levels = N3Reader::<&[u8]>::DEFAULT_NESTING_LIMIT + 1;
     let deep = count(nested("(", "", ")", levels), levels - 1);
     assert!(matches!(deep, Err(ReadError::NestingLimit { .. })));
+}
+
+#[test]
+fn triples_nest() {
+    let deepest = TripleView::DEEPEST;
+    let term = |levels| {
+        nested("<urn:a> <urn:b> <<( ", "<urn:x> <urn:y> 1", " )>>", 1).replace(
+            "1 )>>",
+            &format!(
+                "{}1{} )>>",
+                "<<( <urn:x> <urn:y> ".repeat(levels - 1),
+                " )>>".repeat(levels - 1)
+            ),
+        )
+    };
+    let text = term(deepest);
+    assert_eq!(copied(text.clone()), format!("{text}\n"));
+    let error = count(term(deepest + 1), LEVELS).unwrap_err();
+    assert!(matches!(error, ReadError::NestingLimit { limit } if limit == deepest));
+
+    // Reified triples and annotations only name a triple.
+    let reified = nested("<< <urn:a> <urn:b> ", "1", " >>", LEVELS);
+    assert_eq!(count(reified, LEVELS).unwrap(), LEVELS);
+    let annotated = nested("<urn:a> <urn:b> 1 ", "", "", 1)
+        .replace(" .", &"{| <urn:b> 1 ".repeat(LEVELS))
+        + &"|} ".repeat(LEVELS)
+        + ".";
+    assert_eq!(count(annotated, LEVELS).unwrap(), 2 * LEVELS + 1);
+    for (open, close) in [("<< 1 2 ", " >>"), ("<<( 1 2 ", " )>>")] {
+        assert!(count(nested(open, "3", close, 10), 10).is_ok());
+        let error = count(nested(open, "3", close, 11), 10).unwrap_err();
+        assert!(matches!(error, ReadError::NestingLimit { limit: 10 }));
+    }
 }

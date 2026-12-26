@@ -5,7 +5,10 @@ use iri_rfc3987::Iri;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 
 use super::{WriteError, encoder::N3Encoder};
-use crate::{item::Item, options::WriteLimits};
+use crate::{
+    item::Item,
+    options::{Dialect, WriteLimits},
+};
 
 /// Writes an N3 document item by item to an [`AsyncWrite`].
 ///
@@ -23,6 +26,9 @@ use crate::{item::Item, options::WriteLimits};
 ///   `rdf:rest` of each node in turn, with a nested list before the member that
 ///   it is. This promises that its nodes are used like a formula. Other
 ///   statements with `rdf:first` and `rdf:rest` are written like any other.
+/// - A triple term is written as `<<( … )>>`. N3 has no formula or list in it,
+///   so a triple that has one can only be the object of `rdf:reifies` right
+///   after the statement of that triple. It becomes `~ :r` there.
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -100,6 +106,15 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
             encoder,
             stopped: false,
         }
+    }
+
+    /// Which syntax the document may have. An item that needs other syntax is
+    /// [`WriteError::Unsupported`]. By default RDF 1.2 and quantifiers are
+    /// written.
+    #[must_use]
+    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.encoder = self.encoder.with_dialect(dialect);
+        self
     }
 
     /// How deep formulas may nest. Each level takes heap memory, never stack.

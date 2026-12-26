@@ -6,7 +6,7 @@ use super::{
     Emit, Parser,
     core::Step,
     emit::{After, Place},
-    frame::{Direction, Members, Role, Structure, Subject},
+    frame::{Direction, Members, Role, Structure, Subject, Triple},
     state::{State, VerbAfter},
 };
 use crate::{
@@ -32,7 +32,7 @@ impl Parser {
             },
             Kind::AtWord => match Keyword::parse(Self::text(&bytes[1..])?) {
                 Some(Keyword::True | Keyword::False) => {
-                    self.older("'@' before a keyword")?;
+                    self.extended("'@' before a keyword")?;
                     self.push_boolean(&bytes[1..])?;
                 }
                 _ => return Err(ReadError::Syntax("a term")),
@@ -51,13 +51,19 @@ impl Parser {
                 self.terms.text_mut().push_str(Self::text(bytes)?);
                 self.terms.push(Shape::Literal(datatype))?;
             }
-            Kind::OpenFormula => return self.open_formula(),
+            Kind::OpenFormula => {
+                self.plain("formulas in triple terms")?;
+                return self.open_formula();
+            }
+            Kind::OpenTriple => return self.open_triple(Triple::Term),
+            Kind::OpenReified => return self.open_triple(Triple::Reified),
             Kind::OpenBracket => {
                 self.open(Structure::PropertyList(Subject::Blank))?;
                 self.state = State::Bracket;
                 return Ok(Step::NEXT);
             }
             Kind::OpenList => {
+                self.plain("lists in triple terms")?;
                 self.open(Structure::List(Members::None))?;
                 self.terms.push_anonymous(self.formula)?;
                 self.state = State::Member;
@@ -136,6 +142,7 @@ impl Parser {
             Kind::Backward => Some(Direction::Backward),
             _ => return self.complete_expression(),
         };
+        self.plain("paths in triple terms")?;
         self.state = State::Item;
         Ok(Step::NEXT)
     }
@@ -147,7 +154,13 @@ impl Parser {
             Role::Subject => self.state = State::Verb(VerbAfter::Subject),
             Role::Predicate => self.expect_item(Role::Object),
             Role::PredicateOf => self.state = State::Of,
-            Role::Object => return Ok(self.complete_object()),
+            Role::Object => {
+                return match self.frame.structure {
+                    Structure::Triple(_) => self.complete_triple(),
+                    _ => Ok(self.complete_object()),
+                };
+            }
+            Role::Reifier => return Ok(self.complete_reifier()),
             Role::Member => return Ok(self.complete_member()),
         }
         Ok(Step::AGAIN)

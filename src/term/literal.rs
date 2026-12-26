@@ -5,7 +5,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 
-use rdf_structural_model::{DatatypeOrigin, LanguageTag};
+use rdf_structural_model::{BaseDirection, DatatypeOrigin, LanguageTag};
 
 use super::IriView;
 
@@ -49,6 +49,7 @@ pub struct LiteralView<'a> {
     lexical: &'a str,
     datatype: IriView<'a>,
     language: Option<LanguageView<'a>>,
+    direction: Option<BaseDirection>,
     origin: DatatypeOrigin,
 }
 
@@ -61,6 +62,7 @@ impl<'a> LiteralView<'a> {
             lexical,
             datatype,
             language: None,
+            direction: None,
             origin,
         }
     }
@@ -76,8 +78,23 @@ impl<'a> LiteralView<'a> {
             lexical,
             datatype,
             language: Some(LanguageView(language)),
+            direction: None,
             origin: DatatypeOrigin::Implied,
         }
+    }
+
+    /// The same with a base direction, as RDF 1.2 has it: `"x"@en--ltr`. Its
+    /// `datatype` is `rdf:dirLangString`.
+    #[must_use]
+    pub const fn directional(
+        lexical: &'a str,
+        language: &'a LanguageTag,
+        direction: BaseDirection,
+        datatype: IriView<'a>,
+    ) -> Self {
+        let mut literal = Self::tagged(lexical, language, datatype);
+        literal.direction = Some(direction);
+        literal
     }
 
     /// The lexical form: escapes are decoded, and nothing else is changed.
@@ -98,6 +115,12 @@ impl<'a> LiteralView<'a> {
         self.language
     }
 
+    /// The base direction, which only a literal with a language tag can have.
+    #[must_use]
+    pub const fn direction(self) -> Option<BaseDirection> {
+        self.direction
+    }
+
     /// Whether the document wrote the datatype (`"a"^^xsd:string`) or its
     /// syntax implied it (`"a"`, `"a"@en`, `1`, `true`).
     #[must_use]
@@ -112,6 +135,10 @@ impl fmt::Display for LiteralView<'_> {
         match self.language {
             Some(language) => write!(f, "@{}", language.as_str()),
             None => write!(f, "^^<{}>", self.datatype.as_str()),
+        }?;
+        match self.direction {
+            Some(direction) => write!(f, "--{}", direction.as_str()),
+            None => Ok(()),
         }
     }
 }

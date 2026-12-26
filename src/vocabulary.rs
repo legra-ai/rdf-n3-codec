@@ -10,6 +10,8 @@ pub(crate) enum Vocabulary {
     Rest,
     Nil,
     LangString,
+    DirLangString,
+    Reifies,
     SameAs,
     Implies,
     ImpliedBy,
@@ -28,6 +30,8 @@ impl Vocabulary {
             Self::Rest => "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest",
             Self::Nil => "http://www.w3.org/1999/02/22-rdf-syntax-ns#nil",
             Self::LangString => rdf_structural_model::RDF_LANG_STRING,
+            Self::DirLangString => rdf_structural_model::RDF_DIR_LANG_STRING,
+            Self::Reifies => rdf_structural_model::RDF_REIFIES,
             Self::SameAs => "http://www.w3.org/2002/07/owl#sameAs",
             Self::Implies => "http://www.w3.org/2000/10/swap/log#implies",
             Self::ImpliedBy => "http://www.w3.org/2000/10/swap/log#impliedBy",
@@ -46,12 +50,14 @@ pub(crate) struct VocabularyIris([Iri<&'static str>; VocabularyIris::ALL.len()])
 
 impl VocabularyIris {
     /// In the order of the declaration.
-    const ALL: [Vocabulary; 13] = [
+    const ALL: [Vocabulary; 15] = [
         Vocabulary::Type,
         Vocabulary::First,
         Vocabulary::Rest,
         Vocabulary::Nil,
         Vocabulary::LangString,
+        Vocabulary::DirLangString,
+        Vocabulary::Reifies,
         Vocabulary::SameAs,
         Vocabulary::Implies,
         Vocabulary::ImpliedBy,

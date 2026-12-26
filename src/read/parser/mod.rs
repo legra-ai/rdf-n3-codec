@@ -4,6 +4,7 @@
 //! next, and one [`Frame`](frame::Frame) for each open formula, list and
 //! property list says what to go back to.
 
+mod annotation;
 mod core;
 mod directive;
 mod emit;
@@ -18,6 +19,7 @@ mod run;
 mod state;
 mod token;
 mod told;
+mod triple;
 mod verb;
 
 pub(super) use core::Parser;

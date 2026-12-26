@@ -6,8 +6,9 @@ use std::num::NonZeroUsize;
 
 use iri_namespace::PrefixLabel;
 use rdf_n3_codec::{
-    BlankNodeView, DatatypeOrigin, FormulaId, Item, LiteralView, N3Reader, N3Writer, Quantifier,
-    Statement, Term, VariableKind, VariableView, WriteError, WriteLimits,
+    BlankNodeView, DatatypeOrigin, Dialect, FormulaId, Item, LiteralView, N3Reader, N3Writer,
+    Quantifier, Statement, StatementOrigin, Term, TripleView, VariableKind, VariableView,
+    WriteError, WriteLimits,
 };
 use support::{
     LIMITS, WRITE_LIMITS, copy, iri,
@@ -213,4 +214,111 @@ async fn prefixes_wait_for_no_formula() {
         .await
         .unwrap_err();
     assert!(matches!(error, WriteError::Incomplete), "{error}");
+}
+
+/// Nothing is left out in silence.
+#[tokio::test]
+async fn the_current_dialect_has_no_newer_or_older_syntax() {
+    for body in [
+        "<urn:a> <urn:b> <<( <urn:c> <urn:d> 1 )>> .",
+        "<<( <urn:c> <urn:d> 1 )>> <urn:a> <urn:b> .",
+        "<urn:a> <urn:b> <urn:c> ~ <urn:r> .",
+        "<urn:a> <urn:b> { } ~ <urn:r> .",
+        "<urn:a> <urn:b> \"x\"@en--ltr .",
+        "<urn:a> <urn:b> ( \"x\"@en--ltr ) .",
+        "@forAll <urn:a> .",
+        "@forSome <urn:a> .",
+    ] {
+        let mut reader = N3Reader::new(body.as_bytes(), LIMITS);
+        let writer = N3Writer::new(Vec::new(), WRITE_LIMITS).with_dialect(Dialect::Current);
+        let error = copy(&mut reader, writer).await.unwrap_err();
+        assert!(
+            matches!(error, WriteError::Unsupported(_)),
+            "{body}: {error}"
+        );
+    }
+}
+
+/// A triple term with a formula or list can only follow its statement.
+#[tokio::test]
+async fn formulas_and_lists_in_triple_terms_stand_once() {
+    let make = Make::new();
+    let reifies = iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies");
+    let start = Item::FormulaStart {
+        formula: ONE,
+        parent: FormulaId::DOCUMENT,
+    };
+    let end = Item::FormulaEnd { formula: ONE };
+    let terms = [make.a(), make.a(), Term::Formula(ONE)];
+    let triple = Term::Triple(TripleView::new(&terms));
+    let stated = Item::Statement(Statement::new(make.a(), make.a(), Term::Formula(ONE)));
+    let reified = Item::Statement(Statement::new(
+        make.a(),
+        Term::Iri((&reifies).into()),
+        triple,
+    ));
+    let other = Item::Statement(Statement::new(make.a(), make.a(), triple));
+    let outer = [make.a(), make.a(), triple];
+    let deep = Item::Statement(Statement::new(
+        make.a(),
+        Term::Iri((&reifies).into()),
+        Term::Triple(TripleView::new(&outer)),
+    ));
+
+    let mut writer = N3Writer::new(Vec::new(), WRITE_LIMITS);
+    for item in [start, end, stated, reified, reified] {
+        writer.write_item(&item).await.unwrap();
+    }
+    let text = writer.finish().await.unwrap();
+    assert_eq!(text, b"<urn:a> <urn:a> { } ~ <urn:a> ~ <urn:a> .\n");
+
+    let plain = make.about(make.a());
+    for items in [
+        &[start, end, reified][..],
+        &[start, end, stated, plain, reified],
+        &[start, end, stated, other],
+        &[start, end, stated, deep],
+        &[start, end, stated, make.about(triple)],
+    ] {
+        let error = refused(items).await;
+        assert!(
+            matches!(error, WriteError::UnavailableFormula(ONE)),
+            "{error}"
+        );
+    }
+
+    let node = Term::BlankNode(BlankNodeView::new(FormulaId::DOCUMENT, "l"));
+    let nil = iri("http://www.w3.org/1999/02/22-rdf-syntax-ns#nil");
+    let mut first = Statement::new(node, make.first(), make.a());
+    let mut rest = Statement::new(
+        node,
+        Term::Iri((&make.rest).into()),
+        Term::Iri((&nil).into()),
+    );
+    first.origin = StatementOrigin::List;
+    rest.origin = StatementOrigin::List;
+    let terms = [node, make.a(), make.a()];
+    let listed = make.about(Term::Triple(TripleView::new(&terms)));
+    let error = refused(&[Item::Statement(first), Item::Statement(rest), listed]).await;
+    assert!(matches!(error, WriteError::List(_)), "{error}");
+}
+
+#[tokio::test]
+async fn triple_terms_nest_as_deep_as_they_are_read() {
+    let make = Make::new();
+    let plain = [make.a(); 3];
+    // Each level borrows the one before, so they are made by recursion.
+    async fn nest(terms: &[Term<'_>; 3], levels: usize) -> Result<(), WriteError> {
+        let term = Term::Triple(TripleView::new(terms));
+        if levels == 1 {
+            let mut writer = N3Writer::new(Vec::new(), WRITE_LIMITS);
+            let statement = Statement::new(terms[0], terms[0], term);
+            writer.write_item(&Item::Statement(statement)).await
+        } else {
+            Box::pin(nest(&[terms[0], terms[0], term], levels - 1)).await
+        }
+    }
+    nest(&plain, TripleView::DEEPEST).await.unwrap();
+    let error = nest(&plain, TripleView::DEEPEST + 1).await.unwrap_err();
+    assert!(matches!(error, WriteError::NestingLimit { limit: 128 }));
 }

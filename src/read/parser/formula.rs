@@ -35,7 +35,7 @@ impl Parser {
                     let step = if self.keywords.lists(word) {
                         self.begin_directive(keyword)?
                     } else {
-                        self.begin_sparql_directive(keyword)
+                        self.begin_sparql_directive(keyword)?
                     };
                     if let Some(step) = step {
                         return Ok(step);

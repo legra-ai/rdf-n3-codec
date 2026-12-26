@@ -10,13 +10,18 @@ and also if a test in the lists below starts to pass.
 | `N3Tests/manifest-extended.ttl` | 871 | 871 |
 | `TurtleTests/manifest.ttl`, `Dialect::Current` | 297 | 297 |
 | `TurtleTests/manifest.ttl`, `Dialect::Extended` | 297 | 292 |
+| Turtle 1.2, `syntax` and `eval` of the W3C, `Dialect::Extended` | 109 | 97 |
+
+The Turtle 1.2 tests are those of [w3c/rdf-tests](https://github.com/w3c/rdf-tests) at commit
+`d50a26826f57e04c356d5c30f47fc03125d2a370`.
 
 The 89 reasoner tests need a reasoner and are out of scope.
 
 ## Round trips
 
 Each document that the reader accepts is written, read and compared: 209 of the N3 parser
-tests, 961 of the extended tests and 241 of the Turtle tests, rejected tests included. The
+tests, 961 of the extended tests, 241 of the Turtle tests and 85 of the Turtle 1.2 tests,
+rejected tests included. The
 rest are tests of invalid input. Statements, formulas (also those that no statement
 uses), lists, quantifiers, lexical forms and written datatypes must be the same, up to the
 names of blank nodes and the numbers of formulas.
@@ -43,6 +48,22 @@ They expect a Turtle parser to refuse older N3 syntax, which this dialect reads.
 | `turtle-syntax-bad-n3-extras-11` | `@forSome` |
 | `turtle-syntax-bad-n3-extras-12` | `@forAll` |
 | `turtle-syntax-bad-n3-extras-13` | `@keywords` |
+
+## Turtle 1.2 tests that do not pass
+
+These 12 expect an error, but N3 allows any term as subject and as predicate, also in a
+triple term. All other 24 invalid documents are refused.
+
+| Tests | What Turtle refuses |
+| --- | --- |
+| `nt-ttl12-bad-02`, `nt-ttl12-bad-07`, `turtle12-bad-2` | A literal as subject |
+| `nt-ttl12-bad-05` | A triple term as subject |
+| `nt-ttl12-bad-01`, `-03`, `-04`, `-06`, `-08`, `-09`, `turtle12-bad-1`, `turtle12-bad-3` | A literal, blank node or triple as predicate |
+
+For the 73 valid documents this reader and
+[rdf-turtle-codec](https://crates.io/crates/rdf-turtle-codec) give the same graph. It is also
+the expected one, where there is one. Both read the same graph from what the writer makes
+of it, and from 2,000 random RDF 1.2 graphs.
 
 ## Rejected tests
 

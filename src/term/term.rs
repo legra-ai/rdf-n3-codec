@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{BlankNodeView, FormulaId, IriView, LiteralView, VariableView};
+use super::{BlankNodeView, FormulaId, IriView, LiteralView, TripleView, VariableView};
 
 /// A term in any position of a statement: N3 allows each kind everywhere.
 ///
@@ -20,6 +20,10 @@ pub enum Term<'a> {
     Variable(VariableView<'a>),
     /// A formula, whose statements arrived before.
     Formula(FormulaId),
+    /// An RDF 1.2 triple term, `<<( … )>>`. The three terms are of any kind
+    /// that makes no statements. In the triple of a statement that is annotated
+    /// they can also be a formula or the first node of a list.
+    Triple(TripleView<'a>),
 }
 
 impl fmt::Display for Term<'_> {
@@ -31,6 +35,7 @@ impl fmt::Display for Term<'_> {
             Self::Literal(literal) => write!(f, "{literal}"),
             Self::Variable(variable) => write!(f, "?{}", variable.name()),
             Self::Formula(formula) => write!(f, "{formula}"),
+            Self::Triple(triple) => write!(f, "{triple}"),
         }
     }
 }

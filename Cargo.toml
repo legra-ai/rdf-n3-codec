@@ -25,6 +25,7 @@ tokio = { version = "1", features = ["io-util"] }
 
 [dev-dependencies]
 oxrdf = "0.3.6"
+rdf-turtle-codec = "0.0.46"
 oxttl = { version = "0.2.6", features = ["async-tokio"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt", "time"] }
 

@@ -18,10 +18,11 @@ pub use iri_namespace::ExpansionError;
 pub use item::{Item, Quantifier, Statement, StatementForm, StatementOrigin};
 pub use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
 pub use options::{Dialect, ImpliedBy, ReadLimits, RelativeIris, WriteLimits};
-pub use rdf_structural_model::{BlankNodeOrigin, DatatypeOrigin, DocumentPosition};
+pub use rdf_structural_model::{BaseDirection, BlankNodeOrigin, DatatypeOrigin, DocumentPosition};
 pub use read::{Comment, N3Reader, N3TokenReader};
 pub use term::{
-    BlankNodeView, FormulaId, IriView, LanguageView, LiteralView, Term, VariableKind, VariableView,
+    BlankNodeView, FormulaId, IriView, LanguageView, LiteralView, Term, TripleView, VariableKind,
+    VariableView,
 };
 pub use token::{
     Bracket, Keyword, LineGap, Namespace, NumberKind, PathPart, RelativeNamespace, Spacing,

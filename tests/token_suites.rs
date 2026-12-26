@@ -3,7 +3,7 @@
 mod support;
 
 use rdf_n3_codec::{LineGap, MemoryBudget, N3Reader, N3TokenReader, Spacing, TokenEnd, TokenKind};
-use support::{LIMITS, Pieces, drain, iri, manifest::Manifest};
+use support::{LIMITS, Pieces, document::Document, drain, iri, manifest::Manifest};
 use tokio::io::AsyncRead;
 
 /// All that is told of a token but the white space around it.
@@ -97,7 +97,10 @@ fn documents() -> Vec<(String, String, Vec<u8>)> {
             documents.push((test.name, test.base, test.action));
         }
     }
-    assert_eq!(documents.len(), 527);
+    for test in Manifest::turtle_12().tests {
+        documents.push((test.name, test.base, test.action));
+    }
+    assert_eq!(documents.len(), 636);
     documents
 }
 
@@ -123,7 +126,21 @@ async fn both_readers_accept_and_refuse_the_same() {
     for (name, base, document) in documents() {
         refused += usize::from(compare(&name, &base, &document).await);
     }
-    assert_eq!(refused, 77);
+    assert_eq!(refused, 101);
+}
+
+/// Every construct in every combination.
+#[tokio::test]
+async fn random_documents_as_tokens() {
+    const HEADER: &str = "@prefix : <urn:e:> . @prefix a: <urn:e:a/> . \
+                          @prefix b: <http://e.org/b#> .\n";
+    for seed in 0..500 {
+        let document = Document::new(seed, HEADER, 5).text;
+        let refused = compare(&document, "urn:base", document.as_bytes()).await;
+        assert!(!refused, "{document}");
+        let tokens = Tokens::read(document.as_bytes(), "urn:base").await;
+        check_other_space(&document, "urn:base", &tokens).await;
+    }
 }
 
 /// Every shorter document that ends at any byte, and each with a byte that is
@@ -267,6 +284,20 @@ async fn white_space_between_tokens_that_could_merge() {
         (":a ! :b ^ :c :d <urn:x> .", ":a!:b^:c :d<urn:x>."),
         ("[ id :x :y 1 ] .", "[id :x :y 1]."),
         ("?x :b .5 .", "?x :b .5."),
+        (
+            "<<( :a :b <<( _:c :d 1 )>> )>> :e \"x\"@en--ltr .",
+            "<<(:a :b<<(_:c :d 1)>>)>>:e\"x\"@en--ltr.",
+        ),
+        (
+            "<< :a :b :c ~ _:r >> :d <<:a :b 1>> .",
+            "<<:a :b :c~_:r>>:d<<:a :b 1>>.",
+        ),
+        (
+            ":a :b ( 1 ) ~ :r {| :c :d |} ~ {| :c { } |} .",
+            ":a :b(1)~:r{|:c :d|}~{|:c{}|}.",
+        ),
+        ("( << :a :b :c >> ( 1 ) ) .", "(<<:a :b :c>>(1))."),
+        ("{ } :b { } {| :c :d |} .", "{}:b{}{|:c :d|}."),
         (":a :b \u{e9}:x .", ":a :b \u{e9}:x."),
     ] {
         let prefix = if body.contains('\u{e9}') {

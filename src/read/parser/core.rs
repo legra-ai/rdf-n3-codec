@@ -133,8 +133,9 @@ impl Parser {
         self.state = State::Item;
     }
 
-    /// Refuses syntax that the current grammar dropped, if the caller wants.
-    pub(super) const fn older(&self, syntax: &'static str) -> Result<(), ReadError> {
+    /// Refuses older syntax and that of RDF 1.2, if the caller wants only the
+    /// current grammar.
+    pub(super) const fn extended(&self, syntax: &'static str) -> Result<(), ReadError> {
         match self.options.dialect {
             Dialect::Extended => Ok(()),
             Dialect::Current => Err(ReadError::Unsupported(syntax)),

@@ -3,7 +3,7 @@
 use super::{
     Parser,
     core::Step,
-    frame::{Role, Structure, Subject},
+    frame::{Frame, Role, Structure, Subject, Triple},
     state::{State, VerbAfter},
 };
 use crate::{
@@ -36,6 +36,9 @@ impl Parser {
             Kind::CloseBracket if matches!(after, VerbAfter::Bracket | VerbAfter::Semicolon) => {
                 return self.end_properties(kind);
             }
+            Kind::CloseAnnotation if after == VerbAfter::Semicolon => {
+                return self.end_properties(kind);
+            }
             Kind::Equals => self.verb_iri(Vocabulary::SameAs)?,
             Kind::Implies => self.verb_iri(Vocabulary::Implies)?,
             Kind::ImpliedBy => match self.options.implied_by {
@@ -55,7 +58,7 @@ impl Parser {
                 Word::Unknown => return Err(ReadError::Syntax("a verb")),
             },
             Kind::AtWord => {
-                self.older("'@' before a keyword")?;
+                self.extended("'@' before a keyword")?;
                 return match Keyword::parse(Self::text(&bytes[1..])?) {
                     Some(keyword) => self.verb_keyword(keyword),
                     None => Err(ReadError::Syntax("a verb")),
@@ -67,6 +70,11 @@ impl Parser {
             | Kind::CloseFormula
             | Kind::CloseBracket
             | Kind::CloseList
+            | Kind::CloseTriple
+            | Kind::CloseReified
+            | Kind::OpenAnnotation
+            | Kind::CloseAnnotation
+            | Kind::Tilde
             | Kind::End => return Err(ReadError::Syntax("a verb")),
             _ => return Ok(self.predicate()),
         }
@@ -105,7 +113,7 @@ impl Parser {
         let of = match kind {
             Kind::Word => self.keywords.meaning(Self::text(bytes)?) == Word::Keyword(Keyword::Of),
             Kind::AtWord => {
-                self.older("'@' before a keyword")?;
+                self.extended("'@' before a keyword")?;
                 Keyword::parse(Self::text(&bytes[1..])?) == Some(Keyword::Of)
             }
             _ => false,
@@ -120,6 +128,9 @@ impl Parser {
     /// After `[`: `id` names the subject; without it the subject is a new
     /// blank node.
     pub(super) fn bracket(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
+        if kind != Kind::CloseBracket && self.outer.last().is_some_and(Frame::is_plain) {
+            return Err(ReadError::Unsupported("property lists in triple terms"));
+        }
         if kind == Kind::Word
             && self.keywords.meaning(Self::text(bytes)?) == Word::Keyword(Keyword::Id)
         {
@@ -155,6 +166,10 @@ impl Parser {
                 self.state = State::ItemComplete;
                 Ok(Step::NEXT)
             }
+            (Kind::CloseAnnotation, Structure::Annotation) => {
+                self.close_annotation();
+                Ok(Step::NEXT)
+            }
             _ => Err(ReadError::Syntax(self.closing())),
         }
     }
@@ -166,6 +181,9 @@ impl Parser {
             Structure::Formula { .. } => "'.' or '}'",
             Structure::PropertyList(_) => "']'",
             Structure::List(_) => "')'",
+            Structure::Triple(Triple::Term) => "')>>'",
+            Structure::Triple(Triple::Reified) => "'~' or '>>'",
+            Structure::Annotation => "'|}'",
         }
     }
 }

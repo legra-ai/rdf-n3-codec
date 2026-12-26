@@ -34,6 +34,7 @@ pub(super) enum Class {
 }
 
 impl Parser {
+    #[inline(always)]
     pub(super) fn class(&self, kind: Kind, before: Before, word: Word, subject: Subject) -> Class {
         match (kind, before.state) {
             (Kind::Word, State::Directive(Directive::Keyword { .. })) => Class::ListedWord,
@@ -49,6 +50,12 @@ impl Parser {
             (Kind::OpenFormula, _) => Class::Open(Bracket::Formula),
             (Kind::OpenList, _) => Class::Open(Bracket::List),
             (Kind::OpenBracket, _) => Class::Open(subject.bracket()),
+            (Kind::OpenTriple, _) => Class::Open(Bracket::TripleTerm),
+            (Kind::OpenReified, _) => Class::Open(Bracket::ReifiedTriple),
+            (Kind::OpenAnnotation, _) => Class::Open(Bracket::Annotation),
+            (Kind::CloseTriple, _) => Class::Close(Bracket::TripleTerm),
+            (Kind::CloseReified, _) => Class::Close(Bracket::ReifiedTriple),
+            (Kind::CloseAnnotation, _) => Class::Close(Bracket::Annotation),
             (Kind::CloseFormula, _) => Class::Close(Bracket::Formula),
             (Kind::CloseList, _) => Class::Close(Bracket::List),
             (Kind::CloseBracket, _) => Class::Close(match before.frame.structure {
@@ -63,7 +70,11 @@ impl Parser {
     const fn keyword(&self, keyword: keywords::Keyword) -> Class {
         let dot = !matches!(
             self.state,
-            State::Directive(Directive::Label { dot: false } | Directive::Base { dot: false })
+            State::Directive(
+                Directive::Label { dot: false }
+                    | Directive::Base { dot: false }
+                    | Directive::Version { dot: false }
+            )
         );
         Class::Keyword(match keyword {
             keywords::Keyword::True | keywords::Keyword::False => return Class::Boolean,
@@ -76,6 +87,8 @@ impl Parser {
             keywords::Keyword::Prefix => Keyword::SparqlPrefix,
             keywords::Keyword::Base if dot => Keyword::Base,
             keywords::Keyword::Base => Keyword::SparqlBase,
+            keywords::Keyword::Version if dot => Keyword::Version,
+            keywords::Keyword::Version => Keyword::SparqlVersion,
             keywords::Keyword::Keywords => Keyword::Keywords,
             keywords::Keyword::ForAll => Keyword::ForAll,
             keywords::Keyword::ForSome => Keyword::ForSome,
@@ -113,7 +126,9 @@ impl Parser {
             Kind::Blank => TokenKind::BlankNode { label: &text[2..] },
             Kind::QuickVariable => TokenKind::Variable { name: &text[1..] },
             Kind::ShortString | Kind::LongString => TokenKind::String,
-            Kind::Language => TokenKind::LanguageTag { tag: &text[1..] },
+            Kind::Language | Kind::DirectedLanguage { .. } => {
+                TokenKind::LanguageTag { tag: &text[1..] }
+            }
             Kind::Datatype => TokenKind::DatatypeMark,
             Kind::Number(Vocabulary::Integer) => TokenKind::Number(NumberKind::Integer),
             Kind::Number(Vocabulary::Decimal) => TokenKind::Number(NumberKind::Decimal),
@@ -121,6 +136,7 @@ impl Parser {
             Kind::Dot => TokenKind::Dot,
             Kind::Semicolon => TokenKind::Semicolon,
             Kind::Comma => TokenKind::Comma,
+            Kind::Tilde => TokenKind::Tilde,
             Kind::Forward => TokenKind::Forward,
             Kind::Backward => TokenKind::Backward,
             // The parser takes none of these without a class of its own.

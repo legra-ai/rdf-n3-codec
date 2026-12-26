@@ -17,6 +17,9 @@ every position of a statement.
   `with_comments` keeps the comments. A byte order mark at the start is skipped.
 - **It reads old and new N3**: the current grammar of the N3 Community Group, and what
   it dropped, such as `@forAll`, `@forSome` and `@keywords`.
+- **It has RDF 1.2**: triple terms `<<( … )>>`, reified triples `<< … >>`, annotations
+  `{| … |}` and base directions `"…"@ar--rtl`, as in Turtle 1.2. N3 itself has not decided
+  on these yet, so `Dialect::Current` refuses them, in the reader and in the writer.
 - **It writes what it reads.** The writer takes the reader's items, or yours, and puts
   formulas and lists back in their place.
 

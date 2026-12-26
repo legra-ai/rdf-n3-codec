@@ -1,11 +1,13 @@
 //! What several tests need. Each test binary uses a part of it.
 #![allow(dead_code, reason = "each test binary uses a part")]
 
+pub mod document;
 pub mod graph;
 pub mod make;
 pub mod manifest;
 pub mod random;
 pub mod shape;
+pub mod turtle;
 
 use std::{
     num::NonZeroUsize,

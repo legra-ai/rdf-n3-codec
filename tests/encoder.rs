@@ -10,7 +10,9 @@ use rdf_n3_codec::{
     WriteLimits,
 };
 use support::{
-    LIMITS, WRITE_LIMITS, describe, iri,
+    LIMITS, WRITE_LIMITS, describe,
+    document::Document,
+    iri,
     make::{Make, ONE},
     manifest::Manifest,
     random::Random,
@@ -39,98 +41,6 @@ fn header() -> Vec<u8> {
     }
     encoder.finish(&mut text).unwrap();
     text
-}
-
-/// Random N3 with everything that a statement may contain.
-struct Document {
-    random: Random,
-    text: String,
-}
-
-impl Document {
-    fn new(seed: u64, statements: usize) -> Self {
-        let mut document = Self {
-            random: Random::new(seed),
-            text: String::from_utf8(header()).unwrap(),
-        };
-        document.statements(statements, 3);
-        document
-    }
-
-    fn statements(&mut self, count: usize, depth: usize) {
-        for _ in 0..count {
-            self.term(depth);
-            for separator in [" ", " ; ", " ; "] {
-                self.text.push_str(separator);
-                self.verb(depth);
-                self.term(depth);
-                if self.random.below(3) == 0 {
-                    self.text.push_str(" , ");
-                    self.term(depth);
-                }
-                if self.random.below(2) == 0 {
-                    break;
-                }
-            }
-            self.text.push_str(" .\n");
-        }
-    }
-
-    fn verb(&mut self, depth: usize) {
-        match self.random.below(8) {
-            0 => self.text.push('a'),
-            1 => self.text.push_str("=>"),
-            2 => {
-                self.text.push_str("is ");
-                self.term(depth);
-                self.text.push_str(" of");
-            }
-            3 => self.term(depth),
-            _ => self
-                .text
-                .push_str(["a:p", "b:q", "<urn:p>"][self.random.below(3)]),
-        }
-        self.text.push(' ');
-    }
-
-    fn term(&mut self, depth: usize) {
-        const PLAIN: [&str; 12] = [
-            ":x",
-            ":y",
-            "a:x",
-            "b:x",
-            "<urn:o>",
-            "_:n",
-            "?v",
-            "1",
-            "true",
-            "\"a\\\"b\"",
-            "\"é\"@en",
-            "\"1\"^^a:t",
-        ];
-        match self.random.below(if depth == 0 { 6 } else { 9 }) {
-            6 => {
-                self.text.push_str("{ ");
-                let count = self.random.below(3);
-                self.statements(count, depth - 1);
-                self.text.push_str(" }");
-            }
-            7 => {
-                self.text.push_str("( ");
-                for _ in 0..self.random.below(3) {
-                    self.term(depth - 1);
-                    self.text.push(' ');
-                }
-                self.text.push(')');
-            }
-            8 => {
-                self.text.push_str("[ :p ");
-                self.term(depth - 1);
-                self.text.push_str(" ]");
-            }
-            _ => self.text.push_str(self.random.pick(&PLAIN)),
-        }
-    }
 }
 
 /// Writes and encodes `document`, and compares the text after each item.
@@ -170,7 +80,7 @@ async fn compare(document: &[u8]) {
 #[tokio::test]
 async fn random_documents_are_encoded_as_they_are_written() {
     for seed in 0..500 {
-        let document = Document::new(seed, 20);
+        let document = Document::new(seed, &String::from_utf8(header()).unwrap(), 20);
         let items = statements(document.text.as_bytes()).await;
         assert!(items.len() >= 20, "{}", document.text);
         compare(document.text.as_bytes()).await;
@@ -189,6 +99,11 @@ async fn suites_are_encoded_as_they_are_written() {
         for test in manifest.tests {
             compare(&test.action).await;
         }
+    }
+    let manifest = Manifest::turtle_12();
+    assert_eq!(manifest.tests.len(), 109);
+    for test in manifest.tests {
+        compare(&test.action).await;
     }
 }
 

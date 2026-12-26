@@ -81,4 +81,20 @@ impl Manifest {
             .collect();
         Self { tests }
     }
+
+    /// The Turtle 1.2 tests of the W3C.
+    pub fn turtle_12() -> Self {
+        let read = |part| {
+            let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite/Turtle12/");
+            let web = "https://w3c.github.io/rdf-tests/rdf/rdf12/rdf-turtle/";
+            Self::read(
+                &format!("{directory}{part}/"),
+                "manifest.ttl",
+                &format!("{web}{part}/"),
+            )
+        };
+        let mut manifest = read("syntax");
+        manifest.tests.extend(read("eval").tests);
+        manifest
+    }
 }
