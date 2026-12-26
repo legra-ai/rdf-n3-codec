@@ -25,13 +25,24 @@ Older documents use syntax that this grammar dropped.
 | `@a`, `@is`, `@of`, `@has`, `@true`, `@false` | dropped | yes |
 | `@forAll`, `@forSome` | dropped | yes |
 | `@keywords` | dropped | yes |
+| Triple terms `<<( … )>>`, reified triples `<< … >>` | not decided | yes |
+| Reifiers `~ :r` and annotations `{\| … \|}` | not decided | yes |
+| Base directions `"…"@ar--rtl` | not decided | yes |
+| `VERSION`, `@version` | no | yes, and ignored |
 
-The dropped syntax is an error in the current grammar, so no valid document
+All of this is an error in the current grammar, so no valid document
 changes its meaning because the reader accepts it. A caller that wants an error
-instead selects `Dialect::Current`.
+instead selects `Dialect::Current`. That holds for the writer too, which otherwise
+writes what the data needs.
 
 After `@keywords a, is, of .` only the listed words are keywords. All other bare words are
 names in the namespace of the empty prefix, and a keyword that is not listed needs `@`.
+
+RDF 1.2 is read as in Turtle 1.2, with two differences. Any term can be a subject or a
+predicate, as elsewhere in N3. And an annotated statement may have formulas and lists.
+Inside `<<( … )>>` and `<< … >>`, and after `~`, formulas, lists, paths and property lists
+are an error, as in Turtle. `{|` cannot be the start of a formula, because no term
+starts with `|`. EYE reads the same syntax, but wants a name after each `~`.
 
 Two rules need a choice:
 
@@ -97,8 +108,19 @@ the formula in which the list or path stands, and arrive before the statement th
 uses it.
 
 `Statement::origin` tells them apart from statements that the document wrote out:
-`Written`, `List` or `Path`. So nothing is lost: a caller with list terms can put them
+`Written`, `List`, `Path` or `Reification`. So nothing is lost: a caller with list terms can put them
 together again.
+
+### Triple terms and reifiers
+
+`<<( :a :b :c )>>` is `Term::Triple`, and states nothing. Its terms can be triple terms
+again, up to 128 levels.
+
+`<< :a :b :c ~ :r >>` stands for `:r`, and `:a :b :c ~ :r {| :d :e |}` states `:a :b :c` and
+then says `:d :e` of `:r`. Both give the statement `:r rdf:reifies <<( :a :b :c )>>`, with the
+origin `Reification`. Without a name the reifier is a new blank node. The statements
+arrive in the order of the text: the one that is annotated, its reifier, and then what
+the annotation says.
 
 ### Literals
 
@@ -129,7 +151,8 @@ name may go on after a period.
 
 `error_position` says where reading failed. With `with_item_positions`, `item_position`
 also says where each item is written: a statement at its verb, a formula at its braces,
-a statement that a list or a path implies at the `(`, `!` or `^`. The reader then keeps
+a statement that a list or a path implies at the `(`, `!` or `^`, and a reifier at the
+`<<`, `~` or `{|`. The reader then keeps
 two places for each open structure, and counts line ends only from the last place it
 looked up, so each byte is counted once. Without that option it keeps nothing.
 
@@ -179,7 +202,8 @@ caller changed. White space is needed
 - between `@en` or `@prefix` and a letter, digit or `-`;
 - between a number and a digit, `e`, `E` or a number that starts with a period;
 - between `""` and a string in `"`, and between `''` and one in `'`;
-- after `<=` and `<-`, unless `<`, `"` or `{` follows, as `<=:b>` is an IRI.
+- after `<=` and `<-`, unless `<`, `"` or `{` follows, as `<=:b>` is an IRI;
+- between `<<` and `(`, and between `)` and `>>`, as `<<(` and `)>>` are one token.
 
 A line break is needed after a comment.
 
@@ -204,13 +228,15 @@ hold a longer token.
 | --- | --- | --- |
 | One token, and one resolved IRI | set by the caller | `TokenLimit` |
 | Declared prefixes | set by the caller | `PrefixLimit` |
-| Open formulas, lists and property lists | 10,000 | `NestingLimit` |
+| Open formulas, lists, property lists, triples and annotations | 10,000 | `NestingLimit` |
+| Triple terms in one another | 128, fixed | `NestingLimit` |
 | Text of terms held for open structures | 4 MiB, or 32 tokens if that is more | `HeldTextLimit` |
 | Quantified names in scope | 10,000 | `QuantifierLimit` |
 | Words that `@keywords` lists | 64 | `KeywordLimit` |
 | Comments that the caller has not taken | set by the caller | `CommentLimit` |
 
-Nesting uses the heap, never the call stack, so its limit may be raised freely.
+Nesting uses the heap, never the call stack, so its limit may be raised freely. Only the
+terms of a triple term are followed by recursion, for which 128 levels are few.
 
 ## Mapping to RDFLib
 
@@ -225,6 +251,7 @@ Nesting uses the heap, never the call stack, so its limit may be raised freely.
 | `Universal` variable | `Variable(…)` of its name, the full IRI. RDFLib keeps only the part after `#` if there is one |
 | `Existential` variable | One `BNode` for each name and declaring formula |
 | Blank node | One `BNode` for each label and formula |
+| `Term::Triple` | None: RDFLib 7.6.0 has no triple terms |
 | `=`, `=>` | `owl:sameAs`, `log:implies`, already expanded |
 | `<=` | Set `ImpliedBy::ReversedImplies` |
 
@@ -256,6 +283,16 @@ For this, `Statement::form` keeps two facts that say nothing about the meaning:
 Statements that arrive while one with a formula or list as its subject is open, such as
 those of `[ … ]` in its object, are written after it. A formula or list that no
 statement uses is written as `{ … } .`, which N3 allows.
+
+### RDF 1.2
+
+A triple term is written as `<<( … )>>`, and a reifier as a statement with `rdf:reifies`. That
+is what `~` and `{| … |}` mean, and it needs no knowledge of what comes later.
+
+There is one exception. The triple of a statement with a formula or a list cannot be
+written a second time. Its reifier then follows the statement: `:a :b { … } ~ :r .` So it must
+be written right after that statement and what is said of its other reifiers, as the reader
+gives them. Elsewhere such a triple term is an error.
 
 ### Plain statements
 

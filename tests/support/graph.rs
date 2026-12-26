@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use rdf_n3_codec::{Item, N3Reader, ReadError, Term};
+use rdf_n3_codec::{BaseDirection, Item, N3Reader, ReadError, Term};
 use tokio::io::AsyncRead;
 
 /// A term: a fixed text, or a node whose name does not matter.
@@ -11,6 +11,7 @@ use tokio::io::AsyncRead;
 pub enum Node {
     Fixed(String),
     Free(String),
+    Triple(Box<[Node; 3]>),
 }
 
 /// A formula, subject, predicate and object.
@@ -65,7 +66,7 @@ impl Graph {
         self.rows.len() == other.rows.len() && {
             let mut rows: Vec<&Row> = self.rows.iter().collect();
             // Rows with fewer free nodes leave fewer choices.
-            rows.sort_by_key(|row| row.iter().filter(|n| matches!(n, Node::Free(_))).count());
+            rows.sort_by_key(|row| row.iter().map(Node::free).sum::<usize>());
             Matching {
                 rows,
                 others: other.rows.iter().collect(),
@@ -127,6 +128,9 @@ impl<'a> Matching<'a> {
                 }
                 _ => false,
             },
+            (Node::Triple(a), Node::Triple(b)) => {
+                a.iter().zip(&**b).all(|(a, b)| self.bind(a, b, bound))
+            }
             _ => false,
         }
     }
@@ -137,18 +141,42 @@ impl From<&Term<'_>> for Node {
         match term {
             Term::BlankNode(blank) => Self::Free(format!("{}{}", blank.formula(), blank.label())),
             Term::Formula(formula) if !formula.is_document() => Self::Free(formula.to_string()),
-            Term::Literal(literal) => Self::literal(
-                literal.lexical(),
-                literal.datatype().as_str(),
-                literal.language().map(|language| language.as_str()),
-            ),
+            Term::Literal(literal) => {
+                let node = Self::literal(
+                    literal.lexical(),
+                    literal.datatype().as_str(),
+                    literal.language().map(|language| language.as_str()),
+                );
+                match literal.direction() {
+                    Some(direction) => node.directed(direction),
+                    None => node,
+                }
+            }
+            Term::Triple(triple) => {
+                Self::Triple(Box::new(triple.terms().map(|term| (&term).into())))
+            }
             term => Self::Fixed(term.to_string()),
         }
     }
 }
 
 impl Node {
-    fn literal(lexical: &str, datatype: &str, language: Option<&str>) -> Self {
+    fn free(&self) -> usize {
+        match self {
+            Self::Fixed(_) => 0,
+            Self::Free(_) => 1,
+            Self::Triple(terms) => terms.iter().map(Self::free).sum(),
+        }
+    }
+
+    pub fn directed(self, direction: BaseDirection) -> Self {
+        match self {
+            Self::Fixed(text) => Self::Fixed(format!("{text} {}", direction.as_str())),
+            other => other,
+        }
+    }
+
+    pub fn literal(lexical: &str, datatype: &str, language: Option<&str>) -> Self {
         let language = language.map(str::to_ascii_lowercase);
         Self::Fixed(format!("{lexical:?} {datatype} {language:?}"))
     }

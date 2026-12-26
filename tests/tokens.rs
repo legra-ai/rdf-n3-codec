@@ -36,6 +36,7 @@ async fn roles(body: &str) -> String {
             TokenRole::Verb => 'V',
             TokenRole::Object => 'O',
             TokenRole::Member => 'M',
+            TokenRole::Reifier => 'R',
             TokenRole::Declaration => 'D',
             TokenRole::Separator => '-',
         };
@@ -126,6 +127,9 @@ async fn depth_brackets_and_paths() {
                     Bracket::List => "L",
                     Bracket::BlankNodePropertyList => "B",
                     Bracket::IriPropertyList => "I",
+                    Bracket::TripleTerm => "T",
+                    Bracket::ReifiedTriple => "R",
+                    Bracket::Annotation => "A",
                 },
                 _ => "",
             };
@@ -142,6 +146,40 @@ async fn depth_brackets_and_paths() {
         told.join(" "),
         "{0F [1B ]1B :p1 (1L [2I id3 :x3 :y3 13 ]2I )1L }0F :q0 :a0 !0op [0Bstep :b1 11 ]0Bstep \
          ^0op \"x\"0step @en0step .0"
+    );
+}
+
+#[tokio::test]
+async fn rdf_12_has_roles_brackets_and_depth() {
+    for (body, expected) in [
+        (":a :b <<( :c :d 1 )>> .", "S:a V:b O<<( S:c V:d O1 O)>> -."),
+        (
+            "<< :c :d 1 ~ :r >> :b \"x\"@en--ltr .",
+            "S<< S:c V:d O1 R~ R:r S>> V:b O\"x\" O@en--ltr -.",
+        ),
+        (
+            ":a :b 1 ~ ~ :r {| :c 2 ; |} , 3 .",
+            "S:a V:b O1 R~ R~ R:r R{| V:c O2 -; R|} -, O3 -.",
+        ),
+        ("@version \"1.2\" .", "D@version D\"1.2\" D."),
+        ("VERSION \"1.2\"", "DVERSION D\"1.2\""),
+    ] {
+        assert_eq!(roles(body).await, expected);
+    }
+    let told = tell(
+        ":a :b << :c :d <<( :e :f 1 )>> ~ [ ] >> {| :g 2 |} .",
+        |token| match token.kind() {
+            TokenKind::Open(bracket) => format!("{bracket:?}{}", token.depth()),
+            TokenKind::Close(_) => format!("/{}", token.depth()),
+            TokenKind::Tilde => "~".to_owned(),
+            _ => token.depth().to_string(),
+        },
+    )
+    .await;
+    assert_eq!(
+        told.join(" "),
+        "0 0 ReifiedTriple0 1 1 TripleTerm1 2 2 2 /1 ~ BlankNodePropertyList1 /1 /0 \
+         Annotation0 1 1 /0 0"
     );
 }
 

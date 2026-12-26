@@ -5,7 +5,7 @@ use rdf_structural_model::DocumentPosition;
 use super::{
     Emit, Parser,
     core::Step,
-    state::{Directive, State},
+    state::{Directive, Naming, State},
 };
 use crate::{
     item::StatementOrigin,
@@ -20,7 +20,7 @@ use crate::{
 struct Level {
     /// The verb in force, or the parenthesis that opens a list.
     verb: DocumentPosition,
-    /// The path operator read last.
+    /// The path operator, `<<`, `~` or `{|` read last.
     path: DocumentPosition,
 }
 
@@ -93,6 +93,9 @@ impl Places {
                 | Kind::OpenList
                 | Kind::Forward
                 | Kind::Backward
+                | Kind::OpenReified
+                | Kind::OpenAnnotation
+                | Kind::Tilde
         )
     }
 
@@ -100,7 +103,11 @@ impl Places {
         self.token = window.position_after(self.token);
         match (state, kind) {
             (State::Verb(_), _) => self.level.verb = self.token,
-            (State::AfterItem, Kind::Forward | Kind::Backward) => self.level.path = self.token,
+            (State::AfterItem, Kind::Forward | Kind::Backward)
+            | (State::AfterObject, Kind::OpenAnnotation)
+            | (State::AfterObject | State::Naming(Naming::AfterTriple), Kind::Tilde) => {
+                self.level.path = self.token
+            }
             _ => {}
         }
     }
@@ -111,7 +118,7 @@ impl Places {
             Emit::FormulaStart { .. } | Emit::FormulaEnd { .. } | Emit::Quantifier(_) => self.token,
             Emit::Statement { origin, .. } => match origin {
                 StatementOrigin::Written | StatementOrigin::List => self.level.verb,
-                StatementOrigin::Path => self.level.path,
+                StatementOrigin::Path | StatementOrigin::Reification => self.level.path,
             },
         });
     }

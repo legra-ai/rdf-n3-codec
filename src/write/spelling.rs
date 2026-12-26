@@ -10,10 +10,13 @@ use rdf_structural_model::{DatatypeOrigin, RDF_DIR_LANG_STRING, RDF_LANG_STRING}
 use super::{WriteError, quoted::Quoted, text_eq::TextEq as _};
 use crate::{
     item::Quantifier,
-    options::WriteLimits,
+    options::{Dialect, WriteLimits},
     quantifiers::Quantifiers,
     read::NumberToken,
-    term::{BlankNodeView, FormulaId, IriView, LiteralView, Term, VariableKind, VariableView},
+    term::{
+        BlankNodeView, FormulaId, IriView, LiteralView, Term, TripleView, VariableKind,
+        VariableView,
+    },
     vocabulary::Vocabulary,
 };
 
@@ -27,6 +30,9 @@ pub(super) enum Role {
     Verb,
     /// A predicate between `is` and `of`.
     Inverse,
+    /// The subject or object in a triple term, or a reifier. `()` is a list, and
+    /// cannot stand there.
+    Part,
 }
 
 impl Role {
@@ -34,7 +40,7 @@ impl Role {
     const fn place(self) -> IriPlace {
         match self {
             Self::Subject => IriPlace::Subject,
-            Self::Object => IriPlace::Object,
+            Self::Object | Self::Part => IriPlace::Object,
             Self::Verb | Self::Inverse => IriPlace::Predicate,
         }
     }
@@ -46,6 +52,7 @@ pub(super) struct Spelling {
     names: Abbreviator,
     prefix_limit: usize,
     held_limit: usize,
+    dialect: Dialect,
     pub(super) quantifiers: Quantifiers,
 }
 
@@ -59,7 +66,21 @@ impl Spelling {
             names: Abbreviator::new(PrefixMap::new(RedeclarationPolicy::Replace), Self::SYNTAX),
             prefix_limit: limits.prefixes,
             held_limit,
+            dialect: Dialect::default(),
             quantifiers: Quantifiers::new(quantifiers, held_limit),
+        }
+    }
+
+    pub(super) const fn set_dialect(&mut self, dialect: Dialect) {
+        self.dialect = dialect;
+    }
+
+    /// Refuses `syntax`, which is not in the current grammar, if the caller
+    /// wants no other.
+    pub(super) fn allow(&self, syntax: &'static str) -> Result<(), WriteError> {
+        match self.dialect {
+            Dialect::Extended => Ok(()),
+            Dialect::Current => Err(WriteError::Unsupported(syntax)),
         }
     }
 
@@ -116,11 +137,14 @@ impl Spelling {
     ) -> Result<(), WriteError> {
         let variable = quantifier.variable;
         let (name, kind) = (variable.name(), variable.kind());
-        text.extend_from_slice(match kind {
-            VariableKind::Universal => b"@forAll ",
-            VariableKind::Existential => b"@forSome ",
+        let keyword = match kind {
+            VariableKind::Universal => "@forAll",
+            VariableKind::Existential => "@forSome",
             VariableKind::Quick => return Err(WriteError::UndeclaredVariable(name.into())),
-        });
+        };
+        self.allow(keyword)?;
+        text.extend_from_slice(keyword.as_bytes());
+        text.push(b' ');
         if Iri::parse(name).is_err() {
             return Err(WriteError::VariableName(name.into()));
         }
@@ -146,6 +170,7 @@ impl Spelling {
             Term::Literal(literal) => self.literal(*literal, text),
             Term::Variable(variable) => self.variable(*variable, role, text),
             Term::Formula(formula) => Err(WriteError::UnavailableFormula(*formula)),
+            Term::Triple(triple) => self.triple(*triple, formula, 1, text),
         }
     }
 
@@ -159,6 +184,48 @@ impl Spelling {
         text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         self.plain_term(term, role, formula, text)
+    }
+
+    /// Appends `triple`, which stands in `levels - 1` others.
+    #[cold]
+    fn triple(
+        &mut self,
+        triple: TripleView<'_>,
+        formula: FormulaId,
+        levels: usize,
+        text: &mut Vec<u8>,
+    ) -> Result<(), WriteError> {
+        self.allow("RDF 1.2 triple terms")?;
+        Self::check_levels(levels)?;
+        let start = text.len();
+        text.extend_from_slice(b"<<(");
+        for (term, role) in triple
+            .terms()
+            .iter()
+            .zip([Role::Part, Role::Verb, Role::Part])
+        {
+            text.push(b' ');
+            match term {
+                Term::Triple(inner) => self.triple(*inner, formula, levels + 1, text)?,
+                _ => self.term(term, role, formula, text)?,
+            }
+            if text.len() - start > self.held_limit {
+                return Err(WriteError::HeldTextLimit {
+                    limit: self.held_limit,
+                });
+            }
+        }
+        text.extend_from_slice(b" )>>");
+        Ok(())
+    }
+
+    pub(super) const fn check_levels(levels: usize) -> Result<(), WriteError> {
+        if levels > TripleView::DEEPEST {
+            return Err(WriteError::NestingLimit {
+                limit: TripleView::DEEPEST,
+            });
+        }
+        Ok(())
     }
 
     #[inline(always)]
@@ -198,7 +265,7 @@ impl Spelling {
             Role::Verb if iri.text_eq(Vocabulary::Type.as_str()) => Some(b"a"),
             Role::Verb if iri.text_eq(Vocabulary::SameAs.as_str()) => Some(b"="),
             Role::Verb if iri.text_eq(Vocabulary::Implies.as_str()) => Some(b"=>"),
-            Role::Verb | Role::Inverse => None,
+            Role::Verb | Role::Inverse | Role::Part => None,
         }
     }
 
@@ -276,6 +343,11 @@ impl Spelling {
             Quoted(lexical).write(text);
             text.push(b'@');
             text.extend_from_slice(language.as_str().as_bytes());
+            if let Some(direction) = literal.direction() {
+                self.allow("RDF 1.2 base directions")?;
+                text.extend_from_slice(b"--");
+                text.extend_from_slice(direction.as_str().as_bytes());
+            }
             return Ok(());
         }
         let implied = literal.datatype_origin() == DatatypeOrigin::Implied;

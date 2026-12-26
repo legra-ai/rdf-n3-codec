@@ -152,3 +152,48 @@ async fn variables_and_names() {
     ])
     .await;
 }
+
+#[tokio::test]
+async fn rdf_12() {
+    check(&[
+        (
+            ":a :b <<( _:c a <<( ?x :p 1 )>> )>> , 'x'@ar--rtl .",
+            ":a :b <<( _:c a <<( ?x :p 1 )>> )>> , \"x\"@ar--rtl .\n",
+        ),
+        (
+            "<<( :a :b 1 )>> :c :d ; :e :f .",
+            "<<( :a :b 1 )>> :c :d ;\n    :e :f .\n",
+        ),
+    ])
+    .await;
+    let reifies = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies>";
+    assert_eq!(
+        written(":a :b :c ~ :r {| :d 1 |} , 2 .").await,
+        format!(":a :b :c .\n:r {reifies} <<( :a :b :c )>> ;\n    :d 1 .\n:a :b 2 .\n")
+    );
+}
+
+/// N3 writes a formula or a list once, so the reifier follows it.
+#[tokio::test]
+async fn statements_with_formulas_and_lists_are_annotated() {
+    check(&[
+        (
+            ":a :b { :c :d :e } ~ :r {| :f 1 |} ~ _:s {| :f 2 |} , 3 . :g :h :i .",
+            ":a :b { :c :d :e . } ~ :r ~ _:s .\n:r :f 1 .\n_:s :f 2 .\n:a :b 3 .\n:g :h :i .\n",
+        ),
+        (
+            "( 1 2 ) :b ( 3 ) ~ :r ; :c 1 ~ :s .",
+            "( 1 2 ) :b ( 3 ) ~ :r ;\n    :c 1 ~ :s .\n",
+        ),
+        (
+            "\"x\" { } <<( :a :b \"y\" )>> ~ ?v .",
+            "\"x\" { } <<( :a :b \"y\" )>> ~ ?v .\n",
+        ),
+        (
+            "{ { } :b { } ~ :r . :c :d ( 1 ) ~ :s } :e :f .",
+            "{ { } :b { } ~ :r . :c :d ( 1 ) ~ :s . } :e :f .\n",
+        ),
+        (":a is :b of { } ~ :r .", "{ } :b :a ~ :r .\n"),
+    ])
+    .await;
+}

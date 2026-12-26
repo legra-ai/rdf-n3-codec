@@ -21,17 +21,23 @@ pub struct WriteLimits {
     pub prefixes: usize,
 }
 
-/// Which syntax beside the current N3 grammar the reader accepts.
+/// Which syntax beside the current N3 grammar is accepted or written.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Dialect {
-    /// The current grammar, and the older syntax it dropped: `@forAll`,
-    /// `@forSome`, `@keywords`, and `@` before `a`, `is`, `of`, `has`,
-    /// `true` and `false`. None of it is valid in the current grammar, so no
-    /// current document changes its meaning.
+    /// The current grammar, the older syntax it dropped, and what RDF 1.2 adds
+    /// to Turtle.
+    ///
+    /// The older syntax is `@forAll`, `@forSome`, `@keywords`, and `@` before
+    /// `a`, `is`, `of`, `has`, `true` and `false`. RDF 1.2 has triple terms
+    /// `<<( … )>>`, reified triples `<< … >>`, reifiers `~`, annotations
+    /// `{| … |}`, base directions `@en--ltr`, and `VERSION`. None of this is
+    /// valid in the current grammar, so no current document changes its
+    /// meaning.
     #[default]
     Extended,
-    /// The current grammar only. The older syntax is
-    /// [`ReadError::Unsupported`](crate::ReadError::Unsupported).
+    /// The current grammar only. A reader refuses the rest with
+    /// [`ReadError::Unsupported`](crate::ReadError::Unsupported), and a writer
+    /// with [`WriteError::Unsupported`](crate::WriteError::Unsupported).
     Current,
 }
 

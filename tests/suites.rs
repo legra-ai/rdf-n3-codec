@@ -157,6 +157,34 @@ async fn rejected_n3_parser_tests() {
     assert_eq!(CURRENT.check(&invalid, &known).await, (8, 7));
 }
 
+/// Documents with older syntax, or that look wrong but are not.
+#[tokio::test]
+async fn what_the_current_grammar_says_of_doubtful_documents() {
+    let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite/N3Tests/");
+    for (file, older) in [
+        ("cwm_syntax/keywords1.n3", Some("@keywords")),
+        ("cwm_syntax/keywords2.n3", Some("@keywords")),
+        ("cwm_syntax/this-quantifiers-ref.n3", Some("@forSome")),
+        ("graph/empty_graph.n3", None),
+        ("cwm_syntax/qual-after-user.n3", None),
+        ("cwm_syntax/trailing-semicolon-ref.nt", None),
+        ("extra/bad_prefix2.n3", None),
+        ("new_syntax/caret_pos.n3", None),
+    ] {
+        let text = std::fs::read(format!("{directory}{file}")).unwrap();
+        assert!(
+            DEFAULT.graph(&text, "http://e.org/x").await.is_ok(),
+            "{file}"
+        );
+        let refused = match CURRENT.graph(&text, "http://e.org/x").await {
+            Ok(_) => None,
+            Err(ReadError::Unsupported(syntax)) => Some(syntax),
+            Err(error) => panic!("{file}: {error}"),
+        };
+        assert_eq!(refused, older, "{file}");
+    }
+}
+
 #[tokio::test]
 async fn turtle_suite() {
     let manifest = Manifest::read(

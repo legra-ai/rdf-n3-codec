@@ -358,3 +358,88 @@ async fn owned_variables() {
     };
     assert_eq!((*kind, name.as_str()), (VariableKind::Quick, "x"));
 }
+
+const REIFIES: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies>";
+
+#[tokio::test]
+async fn triple_terms_are_terms() {
+    assert_eq!(
+        read(":a :b <<( _:c a <<( ?x is :p of 1 )>> )>> .").await,
+        ["Written {0}: <urn:e:a> <urn:e:b> <<( _:c \
+             <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <<( \"1\"\
+             ^^<http://www.w3.org/2001/XMLSchema#integer> <urn:e:p> ?x )>> )>>"]
+    );
+}
+
+#[tokio::test]
+async fn reified_triples_stand_for_their_name() {
+    assert_eq!(
+        read("<< :a :b :c ~ :r >> :d << :a :b << :e :f :g >> >> .").await,
+        [
+            format!("Reification {{0}}: <urn:e:r> {REIFIES} <<( <urn:e:a> <urn:e:b> <urn:e:c> )>>"),
+            format!("Reification {{0}}: _:[]1 {REIFIES} <<( <urn:e:e> <urn:e:f> <urn:e:g> )>>"),
+            format!("Reification {{0}}: _:[]2 {REIFIES} <<( <urn:e:a> <urn:e:b> _:[]1 )>>"),
+            "Written {0}: <urn:e:r> <urn:e:d> _:[]2".to_owned(),
+        ]
+    );
+    // Without a verb it states only that the name is that of the triple.
+    assert_eq!(read("<< :a :b :c >> .").await.len(), 1);
+}
+
+#[tokio::test]
+async fn annotations_are_about_the_statement_before_them() {
+    assert_eq!(
+        read(":a :b :c ~ :r {| :d 'x' {| :e :f |} ; :g :h |} ~ , :i .").await,
+        [
+            "Written {0}: <urn:e:a> <urn:e:b> <urn:e:c>".to_owned(),
+            format!("Reification {{0}}: <urn:e:r> {REIFIES} <<( <urn:e:a> <urn:e:b> <urn:e:c> )>>"),
+            "Written {0}: <urn:e:r> <urn:e:d> \"x\"^^<http://www.w3.org/2001/XMLSchema#string>"
+                .to_owned(),
+            format!(
+                "Reification {{0}}: _:[]1 {REIFIES} <<( <urn:e:r> <urn:e:d> \
+                 \"x\"^^<http://www.w3.org/2001/XMLSchema#string> )>>"
+            ),
+            "Written {0}: _:[]1 <urn:e:e> <urn:e:f>".to_owned(),
+            "Written {0}: <urn:e:r> <urn:e:g> <urn:e:h>".to_owned(),
+            format!("Reification {{0}}: _:[]2 {REIFIES} <<( <urn:e:a> <urn:e:b> <urn:e:c> )>>"),
+            "Written {0}: <urn:e:a> <urn:e:b> <urn:e:i>".to_owned(),
+        ]
+    );
+}
+
+/// The triple is the one that is stated, whichever way it is written.
+#[tokio::test]
+async fn an_annotated_statement_may_be_reversed_or_have_formulas() {
+    assert_eq!(
+        read(":a is :b of {} ~ :r .").await[2..],
+        [
+            "Written {0}: {1} <urn:e:b> <urn:e:a>".to_owned(),
+            format!("Reification {{0}}: <urn:e:r> {REIFIES} <<( {{1}} <urn:e:b> <urn:e:a> )>>"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_base_direction_is_part_of_the_literal() {
+    let mut reader = N3Reader::new(&b"<urn:a> <urn:b> 'x'@ar--rtl ."[..], LIMITS);
+    let Some(Item::Statement(statement)) = reader.lend_item().await.unwrap() else {
+        panic!("a statement");
+    };
+    let Term::Literal(literal) = statement.object else {
+        panic!("a literal");
+    };
+    assert_eq!(literal.language().unwrap().as_str(), "ar");
+    assert_eq!(literal.direction(), Some(rdf_n3_codec::BaseDirection::Rtl));
+    assert_eq!(
+        literal.datatype().as_str(),
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString"
+    );
+    let owned = statement.object.to_generalized(&iri("urn:scope")).unwrap();
+    assert!(matches!(owned, N3Term::Literal(_)));
+}
+
+/// `{|` starts no formula, as no term starts with `|`.
+#[tokio::test]
+async fn a_brace_and_a_bar_are_one_token() {
+    assert_eq!(read(":a :b {:c :d 1} {|:e 2|} .").await.len(), 6);
+}

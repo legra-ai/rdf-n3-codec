@@ -3,11 +3,15 @@
 use std::{fmt::NumBuffer, sync::Arc};
 
 use iri_rfc3987::Iri;
-use rdf_structural_model::{DatatypeOrigin, LanguageTag};
+use rdf_structural_model::{BaseDirection, DatatypeOrigin, LanguageTag};
 
+use super::triples::{HeldTriple, TriplePlace};
 use crate::{
     ReadError,
-    term::{BlankNodeView, FormulaId, IriView, LiteralView, Term, VariableKind, VariableView},
+    term::{
+        BlankNodeView, FormulaId, IriView, LiteralView, Term, TripleView, VariableKind,
+        VariableView,
+    },
     vocabulary::{Vocabulary, VocabularyIris},
 };
 
@@ -28,7 +32,13 @@ pub(super) enum Shape {
     /// The text is the lexical form, and the IRI the datatype.
     Typed,
     /// The text is the lexical form, and the tag on the stack of tags.
-    Tagged,
+    Tagged(Option<BaseDirection>),
+    /// A triple term. Its terms are among the parts, from `first` on. It
+    /// stands `levels` high.
+    Triple {
+        first: usize,
+        levels: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +61,10 @@ pub(super) struct Terms {
     iris: Vec<Iri<String>>,
     iri_bytes: usize,
     tags: Vec<Arc<LanguageTag>>,
+    /// The terms of triple terms, three for each.
+    parts: Vec<Held>,
+    /// Which terms of the stack are triple terms.
+    folded: Vec<usize>,
     /// Buffers for the next IRIs.
     spare: Vec<String>,
     vocabulary: VocabularyIris,
@@ -72,6 +86,8 @@ impl Terms {
             iris: Vec::new(),
             iri_bytes: 0,
             tags: Vec::new(),
+            parts: Vec::new(),
+            folded: Vec::new(),
             spare: Vec::new(),
             vocabulary: VocabularyIris::new(),
             limit,
@@ -123,10 +139,10 @@ impl Terms {
     }
 
     /// Gives the literal on top a language tag.
-    pub(super) fn set_language(&mut self, tag: Arc<LanguageTag>) {
+    pub(super) fn set_language(&mut self, tag: Arc<LanguageTag>, direction: Option<BaseDirection>) {
         self.tags.push(tag);
         if let Some(top) = self.terms.last_mut() {
-            top.shape = Shape::Tagged;
+            top.shape = Shape::Tagged(direction);
             top.tags = self.tags.len();
         }
     }
@@ -142,6 +158,9 @@ impl Terms {
         let last = self.terms.last();
         let (count, tags) = last.map_or((0, 0), |last| (last.iris, last.tags));
         self.tags.truncate(tags);
+        if !self.folded.is_empty() {
+            self.truncate_parts();
+        }
         while self.iris.len() > count {
             if let Some(iri) = self.iris.pop() {
                 self.iri_bytes -= iri.as_str().len();
@@ -151,6 +170,22 @@ impl Terms {
                 }
             }
         }
+    }
+
+    /// Drops the parts of triple terms that are gone. Those of the topmost one
+    /// left are the last.
+    #[cold]
+    fn truncate_parts(&mut self) {
+        while self
+            .folded
+            .pop_if(|place| *place >= self.terms.len())
+            .is_some()
+        {}
+        let top = self.folded.last().map(|place| self.terms[*place].shape);
+        self.parts.truncate(match top {
+            Some(Shape::Triple { first, .. }) => first + 3,
+            _ => 0,
+        });
     }
 
     /// Pushes a blank node without a label.
@@ -195,13 +230,82 @@ impl Terms {
         }
     }
 
+    /// Makes the three terms from `base` to the top one triple term. They are
+    /// `reversed` if the object comes first.
+    pub(super) fn fold(&mut self, base: usize, reversed: bool) -> Result<(), ReadError> {
+        let levels = self.check_statement(base)?;
+        let (first, start) = (self.parts.len(), self.terms[base].start);
+        self.parts.extend(self.terms.drain(base..));
+        // What was folded there belongs to the new term now.
+        while self.folded.pop_if(|place| *place >= base).is_some() {}
+        self.folded.push(base);
+        if reversed {
+            self.parts.swap(first, first + 2);
+        }
+        self.terms.push(Held {
+            shape: Shape::Triple { first, levels },
+            start,
+            end: self.text.len(),
+            iris: self.iris.len(),
+            tags: self.tags.len(),
+        });
+        // Parts can be without text, so they count on their own.
+        if self.parts.len() * size_of::<Held>() > self.limit {
+            return Err(ReadError::HeldTextLimit { limit: self.limit });
+        }
+        Ok(())
+    }
+
+    /// How high a triple term of the terms from `base` on stands, if that is
+    /// not too high.
+    pub(super) fn check_statement(&self, base: usize) -> Result<u8, ReadError> {
+        let deepest = self.terms[base..]
+            .iter()
+            .map(|term| match term.shape {
+                Shape::Triple { levels, .. } => levels,
+                _ => 0,
+            })
+            .max();
+        match deepest.unwrap_or_default() + 1 {
+            levels if usize::from(levels) > TripleView::DEEPEST => Err(ReadError::NestingLimit {
+                limit: TripleView::DEEPEST,
+            }),
+            levels => Ok(levels),
+        }
+    }
+
+    /// Moves the top term, which is no literal or triple term, to `index`, and
+    /// drops those between.
+    pub(super) fn lift(&mut self, index: usize) {
+        let owns = match self.terms.as_slice() {
+            [.., before, top] => top.iris > before.iris,
+            _ => false,
+        };
+        let iri = if owns { self.iris.pop() } else { None };
+        self.collapse(index);
+        if let (Some(iri), Some(top)) = (iri, self.terms.last_mut()) {
+            self.iris.push(iri);
+            top.iris = self.iris.len();
+        }
+    }
+
     /// A vocabulary IRI.
     pub(super) const fn vocabulary(&self, iri: Vocabulary) -> IriView<'_> {
         IriView::borrowed(self.vocabulary.get(iri))
     }
 
     pub(super) fn get(&self, index: usize) -> Term<'_> {
-        let held = self.terms[index];
+        self.term(self.terms[index])
+    }
+
+    /// A term of a triple term.
+    #[cold]
+    pub(super) fn part(&self, index: usize) -> Term<'_> {
+        self.term(self.parts[index])
+    }
+
+    #[inline(always)]
+    fn term(&self, held: Held) -> Term<'_> {
         let text = &self.text[held.start..held.end];
         let iri = || &self.iris[held.iris - 1];
         match held.shape {
@@ -227,7 +331,16 @@ impl Terms {
                 IriView::owned(iri()),
                 DatatypeOrigin::Written,
             )),
-            Shape::Tagged => Term::Literal(LiteralView::tagged(
+            Shape::Triple { first, .. } => {
+                Term::Triple(HeldTriple::view(self, TriplePlace::Parts(first)))
+            }
+            Shape::Tagged(Some(direction)) => Term::Literal(LiteralView::directional(
+                text,
+                &self.tags[held.tags - 1],
+                direction,
+                self.vocabulary(Vocabulary::DirLangString),
+            )),
+            Shape::Tagged(None) => Term::Literal(LiteralView::tagged(
                 text,
                 &self.tags[held.tags - 1],
                 self.vocabulary(Vocabulary::LangString),

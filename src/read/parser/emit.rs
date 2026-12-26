@@ -2,7 +2,10 @@
 
 use crate::{
     item::{Item, Quantifier, Statement, StatementForm, StatementOrigin},
-    read::terms::Terms,
+    read::{
+        terms::Terms,
+        triples::{HeldTriple, TriplePlace},
+    },
     term::{FormulaId, Term},
     vocabulary::Vocabulary,
 };
@@ -12,6 +15,11 @@ use crate::{
 pub(in crate::read) enum Place {
     Stack(usize),
     Vocabulary(Vocabulary),
+    /// The triple of a statement, as [`TriplePlace::Statement`].
+    Triple {
+        base: usize,
+        reversed: bool,
+    },
 }
 
 impl Place {
@@ -19,6 +27,10 @@ impl Place {
         match self {
             Self::Stack(index) => terms.get(index),
             Self::Vocabulary(iri) => Term::Iri(terms.vocabulary(iri)),
+            Self::Triple { base, reversed } => {
+                let place = TriplePlace::Statement { base, reversed };
+                Term::Triple(HeldTriple::view(terms, place))
+            }
         }
     }
 }

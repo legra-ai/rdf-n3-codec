@@ -65,6 +65,10 @@ enum End {
     EmptyString(u8),
     /// `<=` or `<-`, which can start an IRI: `<=x>`.
     Angle,
+    /// `<<`, which a parenthesis makes the start of a triple term.
+    Reified,
+    /// `)`, which `>>` makes the end of one.
+    List,
     /// A period, which is a part of a name if one goes on after it.
     Dot,
     Comment,
@@ -91,6 +95,8 @@ impl TokenEnd {
             [b'#', ..] => End::Comment,
             b"." => End::Dot,
             b"<=" | b"<-" => End::Angle,
+            b"<<" => End::Reified,
+            b")" => End::List,
             [quote @ (b'"' | b'\''), last] if quote == last => End::EmptyString(*quote),
             [b'@', ..] => End::AtWord,
             [b'0'..=b'9' | b'+' | b'-' | b'.', ..] => End::Number,
@@ -112,7 +118,9 @@ impl TokenEnd {
     /// - between a number and a digit, `e`, `E` or `.5`;
     /// - between `""` and `"`, and between `''` and `'`;
     /// - after `<=` and `<-`, unless `<`, `"` or `{` follows, as `<=:b>` is an
-    ///   IRI.
+    ///   IRI;
+    /// - between `<<` and `(`, and between `)` and `>>`, as `<<(` and `)>>`
+    ///   belong to triple terms.
     ///
     /// In a few cases more input would show that the white space is not needed;
     /// this never says that it is not when it is.
@@ -130,6 +138,8 @@ impl TokenEnd {
         let ends = next == ".";
         let required = match self.0 {
             End::Closed => false,
+            End::Reified => first == b'(',
+            End::List => first == b'>',
             End::Comment => return Spacing::LineBreak,
             End::Name => !ends && Self::may_be_in_name(first),
             End::Dot => Self::may_be_in_name(first),

@@ -4,7 +4,7 @@ mod support;
 
 use std::num::NonZeroUsize;
 
-use rdf_n3_codec::{Item, MemoryBudget, N3Reader, ReadError, ReadLimits};
+use rdf_n3_codec::{Dialect, Item, MemoryBudget, N3Reader, ReadError, ReadLimits};
 use support::{LIMITS, drain, error};
 
 #[tokio::test]
@@ -47,6 +47,42 @@ async fn invalid_documents_are_refused() {
         ":a :b :c.5 :d :e .",
         ":a :b :c <=",
         "x:a :b :c .",
+        ":a :b <<( :c :d )>> .",
+        ":a :b <<( :c :d :e >> .",
+        ":a :b << :c :d :e )>> .",
+        ":a :b <<( :c :d :e ~ :r )>> .",
+        ":a :b <<( :c :d << :e :f :g >> )>> .",
+        ":a :b <<( :c :d ( 1 ) )>> .",
+        ":a :b <<( :c :d () )>> .",
+        ":a :b <<( :c :d { } )>> .",
+        ":a :b <<( :c :d [ :e 1 ] )>> .",
+        ":a :b <<( :c :d [ id :e ] )>> .",
+        ":a :b <<( :c :d :e!:f )>> .",
+        ":a :b << :c :d :e ~ :r ~ :s >> .",
+        ":a :b << :c :d :e ~ :r {| :f 1 |} >> .",
+        ":a :b << :c :d :e ~ () >> .",
+        ":a :b << :c :d :e ~ \"x\" >> .",
+        ":a :b << :c :d :e ~ [ :f 1 ] >> .",
+        ":a :b <<>> .",
+        ":a :b << :c :d :e, :f >> .",
+        ":a :b :c {| |} .",
+        ":a :b :c {| :d 1 } .",
+        ":a :b :c {| :d 1 .",
+        ":a :b :c {| :d 1 . |} .",
+        ":a :b :c { :d :e 1 } .",
+        ":a :b :c ~ \"x\" .",
+        ":a :b :c ~ :r!:s .",
+        ":a ~ :r :b :c .",
+        ":a {| :d 1 |} :b :c .",
+        "( 1 ~ :r ) .",
+        ":a :b :c |} .",
+        ":a :b \"x\"@en--up .",
+        ":a :b \"x\"@en-- .",
+        ":a :b \"x\"@en--LTR .",
+        "VERSION 1.2",
+        "VERSION \"\\q\"",
+        "VERSION \"\"\"1.2\"\"\"",
+        "@version \"1.2\"",
     ] {
         let document = format!("@prefix : <urn:e:> . {body}");
         let error = error(&document).await;
@@ -61,12 +97,18 @@ async fn invalid_documents_are_refused() {
 async fn syntax_of_rdf_1_2_is_named() {
     for body in [
         "<urn:a> <urn:b> <<( <urn:c> <urn:d> <urn:e> )>> .",
+        "<urn:a> <urn:b> << <urn:c> <urn:d> <urn:e> >> .",
+        "<urn:a> <urn:b> <urn:c> ~ <urn:d> .",
+        "<urn:a> <urn:b> <urn:c> {| <urn:d> <urn:e> |} .",
         "<urn:a> <urn:b> \"x\"@en--ltr .",
+        "VERSION \"1.2\"",
+        "@version \"1.2\" .",
     ] {
-        assert!(
-            matches!(error(body).await, ReadError::Unsupported(_)),
-            "{body}"
-        );
+        let mut reader = N3Reader::new(body.as_bytes(), LIMITS);
+        assert!(drain(&mut reader).await.1.is_none(), "{body}");
+        let mut reader = N3Reader::new(body.as_bytes(), LIMITS).with_dialect(Dialect::Current);
+        let error = drain(&mut reader).await.1;
+        assert!(matches!(error, Some(ReadError::Unsupported(_))), "{body}");
     }
 }
 

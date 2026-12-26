@@ -15,8 +15,11 @@ pub enum TokenRole {
     Object,
     /// A member of a list.
     Member,
-    /// A part of `@prefix`, `@base`, `PREFIX`, `BASE`, `@forAll`, `@forSome`
-    /// or `@keywords`, with its `,` and `.`.
+    /// The name of a triple and the `~` before it, and an annotation
+    /// `{| … |}`.
+    Reifier,
+    /// A part of `@prefix`, `@base`, `@version`, `PREFIX`, `BASE`, `VERSION`,
+    /// `@forAll`, `@forSome` or `@keywords`, with its `,` and `.`.
     Declaration,
     /// None: a comment, or `.`, `;` or `,` between the parts of statements.
     Separator,
@@ -32,7 +35,7 @@ pub enum StatementPart {
     /// It neither starts nor ends one. The last statement of a formula may
     /// have no last token, as the `}` belongs to the statement around it.
     Within,
-    /// It ends one: a period, or the IRI of `PREFIX` or `BASE`.
+    /// It ends one: a period, or what follows `PREFIX`, `BASE` or `VERSION`.
     Last,
     /// It is a comment that stands in no statement of the innermost formula.
     Between,

@@ -11,6 +11,8 @@ pub(super) enum Role {
     PredicateOf,
     Object,
     Member,
+    /// The name of a triple, after `~`.
+    Reifier,
 }
 
 /// Which way a path goes.
@@ -40,6 +42,15 @@ pub(super) enum Subject {
     Iri,
 }
 
+/// The two forms of a triple in a term's place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Triple {
+    /// `<<( … )>>`.
+    Term,
+    /// `<< … >>`, which stands for its reifier.
+    Reified,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Structure {
     /// A formula, and the one around it.
@@ -50,6 +61,9 @@ pub(super) enum Structure {
     Document,
     PropertyList(Subject),
     List(Members),
+    Triple(Triple),
+    /// `{| … |}`, whose statements are about the reifier.
+    Annotation,
 }
 
 /// An open structure and the expression in progress directly inside it.
@@ -78,5 +92,10 @@ impl Frame {
             path: None,
             reversed: false,
         }
+    }
+
+    /// Whether only terms that make no statements may stand here.
+    pub(super) const fn is_plain(&self) -> bool {
+        matches!(self.structure, Structure::Triple(_)) || matches!(self.role, Role::Reifier)
     }
 }

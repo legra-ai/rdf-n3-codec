@@ -45,7 +45,9 @@ pub enum WriteError {
         /// The limit.
         limit: usize,
     },
-    /// Formulas nest too deep.
+    /// The writer's [`Dialect`](crate::Dialect) does not have this syntax.
+    Unsupported(&'static str),
+    /// Formulas or triple terms nest too deep.
     NestingLimit {
         /// The limit in levels.
         limit: usize,
@@ -86,7 +88,13 @@ impl fmt::Display for WriteError {
             Self::MissingLanguage => f.write_str("the datatype needs a language tag"),
             Self::Prefix(label) => write!(f, "invalid prefix {label:?}"),
             Self::PrefixLimit { limit } => write!(f, "prefix count exceeds {limit}"),
-            Self::NestingLimit { limit } => write!(f, "formulas nest deeper than {limit} levels"),
+            Self::Unsupported(syntax) => write!(f, "the dialect has no {syntax}"),
+            Self::NestingLimit { limit } => {
+                write!(
+                    f,
+                    "formulas or triple terms nest deeper than {limit} levels"
+                )
+            }
             Self::QuantifierLimit { limit } => write!(f, "quantified names exceed {limit}"),
             Self::HeldTextLimit { limit } => write!(f, "text that waits exceeds {limit} bytes"),
             Self::Stopped => f.write_str("writer stopped after an error"),

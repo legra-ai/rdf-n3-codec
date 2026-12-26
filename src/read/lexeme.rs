@@ -17,6 +17,10 @@ pub(super) enum Kind {
     AtWord,
     /// `@` and a language tag, right after a string.
     Language,
+    /// The same with a base direction, whose `--` is at this place.
+    DirectedLanguage {
+        dashes: usize,
+    },
     /// `_:label`.
     Blank,
     /// `?name`.
@@ -36,6 +40,20 @@ pub(super) enum Kind {
     CloseBracket,
     OpenList,
     CloseList,
+    /// `<<(`.
+    OpenTriple,
+    /// `)>>`.
+    CloseTriple,
+    /// `<<`.
+    OpenReified,
+    /// `>>`.
+    CloseReified,
+    /// `{|`.
+    OpenAnnotation,
+    /// `|}`.
+    CloseAnnotation,
+    /// `~`.
+    Tilde,
     /// `!`.
     Forward,
     /// `^`.

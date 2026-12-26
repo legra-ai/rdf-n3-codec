@@ -1,7 +1,7 @@
 //! Strings and what `@` starts.
 
 use super::{Scan, Scanner};
-use crate::{ReadError, read::lexeme::Kind};
+use crate::read::lexeme::Kind;
 
 impl Scanner<'_> {
     pub(super) fn quoted(self) -> Scan {
@@ -98,7 +98,11 @@ impl Scanner<'_> {
             return Self::MORE;
         }
         if self.byte(at) == Some(b'-') && self.byte(at + 1) == Some(b'-') {
-            return Scan::Fail(ReadError::Unsupported("RDF 1.2 base directions"));
+            let end = at + 2 + self.run(at + 2, |byte| byte.is_ascii_alphabetic());
+            if self.awaits(end) {
+                return Self::MORE;
+            }
+            return Scan::token(Kind::DirectedLanguage { dashes: at }, end);
         }
         Scan::token(Kind::Language, at)
     }

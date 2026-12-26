@@ -22,7 +22,8 @@ impl Parser {
         } else {
             (base, base + 2)
         };
-        self.after = After::Truncate(base + 2);
+        // The object stays, as an annotation may follow.
+        self.after = After::Keep;
         self.state = State::AfterObject;
         Step {
             consumed: false,
@@ -32,7 +33,10 @@ impl Parser {
                 origin: StatementOrigin::Written,
                 form: StatementForm {
                     inverse: self.frame.reversed,
-                    nested: matches!(self.frame.structure, Structure::PropertyList(_)),
+                    nested: matches!(
+                        self.frame.structure,
+                        Structure::PropertyList(_) | Structure::Annotation
+                    ),
                 },
             }),
         }
@@ -40,14 +44,18 @@ impl Parser {
 
     pub(super) fn after_object(&mut self, kind: Kind) -> Result<Step, ReadError> {
         match kind {
-            Kind::Comma => self.expect_item(Role::Object),
+            Kind::Comma => {
+                self.terms.truncate(self.frame.base + 2);
+                self.expect_item(Role::Object);
+            }
             Kind::Semicolon => {
                 self.terms.truncate(self.frame.base + 1);
                 self.state = State::Verb(VerbAfter::Semicolon);
             }
-            Kind::Dot | Kind::CloseFormula | Kind::CloseBracket => {
+            Kind::Dot | Kind::CloseFormula | Kind::CloseBracket | Kind::CloseAnnotation => {
                 return self.end_properties(kind);
             }
+            Kind::Tilde | Kind::OpenAnnotation => return self.annotate(kind),
             _ => return Err(ReadError::Syntax("',', ';' or the end of the statement")),
         }
         Ok(Step::NEXT)

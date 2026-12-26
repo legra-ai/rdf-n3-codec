@@ -12,6 +12,7 @@ use rdf_n3_codec::{Item, StatementOrigin, Term};
 enum Part {
     Fixed(String),
     Free(String),
+    Triple(Box<[Part; 3]>),
 }
 
 /// Statements, formulas and quantifiers, also those that no statement uses.
@@ -60,9 +61,9 @@ impl Shape {
             for row in &self.rows {
                 let colour = Self::row(row, &colours);
                 for (at, part) in row.iter().enumerate() {
-                    if let Part::Free(name) = part {
+                    part.free(at, &mut |name, at| {
                         seen.entry(name).or_default().push((at, colour));
-                    }
+                    });
                 }
             }
             colours = seen
@@ -88,6 +89,7 @@ impl Shape {
             .map(|part| match part {
                 Part::Fixed(text) => Self::hash(text),
                 Part::Free(name) => colours.get(name.as_str()).copied().unwrap_or_default(),
+                Part::Triple(parts) => Self::row(&**parts, colours),
             })
             .collect();
         Self::hash(&parts)
@@ -100,6 +102,21 @@ impl Shape {
     }
 }
 
+impl Part {
+    /// Calls `found` for each node, with a number for its place.
+    fn free<'a>(&'a self, at: usize, found: &mut impl FnMut(&'a str, usize)) {
+        match self {
+            Self::Fixed(_) => {}
+            Self::Free(name) => found(name, at),
+            Self::Triple(parts) => {
+                for (index, part) in parts.iter().enumerate() {
+                    part.free(at * 4 + index + 5, &mut *found);
+                }
+            }
+        }
+    }
+}
+
 impl From<&Term<'_>> for Part {
     fn from(term: &Term<'_>) -> Self {
         match term {
@@ -107,6 +124,9 @@ impl From<&Term<'_>> for Part {
             Term::Formula(formula) if !formula.is_document() => Self::Free(formula.to_string()),
             Term::Literal(literal) => {
                 Self::Fixed(format!("{literal} {:?}", literal.datatype_origin()))
+            }
+            Term::Triple(triple) => {
+                Self::Triple(Box::new(triple.terms().map(|term| Self::from(&term))))
             }
             Term::Variable(variable) => {
                 Self::Fixed(format!("{:?} {}", variable.kind(), variable.name()))

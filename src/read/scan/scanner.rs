@@ -62,6 +62,10 @@ impl<'a> Scanner<'a> {
             b'.' => self.dot(),
             b'=' => self.pair(b'>', Kind::Implies, Kind::Equals),
             b'^' => self.pair(b'^', Kind::Datatype, Kind::Backward),
+            b'{' => self.pair(b'|', Kind::OpenAnnotation, Kind::OpenFormula),
+            b')' => self.close_parenthesis(),
+            b'>' => self.only_pair(b'>', Kind::CloseReified, "'>>'"),
+            b'|' => self.only_pair(b'}', Kind::CloseAnnotation, "'|}'"),
             byte if byte.is_ascii_alphabetic() || !byte.is_ascii() => self.word_or_name(),
             byte => Self::symbol(byte),
         }

@@ -41,7 +41,8 @@ pub enum TokenKind<'a> {
     String,
     /// `@` and a language tag.
     LanguageTag {
-        /// The part after `@`.
+        /// The part after `@`, with the base direction if there is one:
+        /// `en--ltr`.
         tag: &'a str,
     },
     /// `^^`.
@@ -58,14 +59,16 @@ pub enum TokenKind<'a> {
     Semicolon,
     /// `,`.
     Comma,
-    /// `{`, `(` or `[`.
+    /// `{`, `(`, `[`, `<<(`, `<<` or `{|`.
     Open(Bracket),
-    /// `}`, `)` or `]`.
+    /// `}`, `)`, `]`, `)>>`, `>>` or `|}`.
     Close(Bracket),
     /// `!`, a path to the object.
     Forward,
     /// `^`, a path to the subject.
     Backward,
+    /// `~`, before the name of a triple.
+    Tilde,
     /// `#` and the rest of its line, without the line break.
     Comment {
         /// The part after `#`, white space included.
@@ -117,6 +120,10 @@ pub enum Keyword {
     SparqlPrefix,
     /// `BASE`, likewise.
     SparqlBase,
+    /// `@version`, whose declaration ends with a period.
+    Version,
+    /// `VERSION`, whose declaration has no period.
+    SparqlVersion,
     /// `@forAll`.
     ForAll,
     /// `@forSome`.
@@ -136,4 +143,10 @@ pub enum Bracket {
     BlankNodePropertyList,
     /// `[ id :x … ]`, which stands for the IRI after `id`.
     IriPropertyList,
+    /// `<<( … )>>`.
+    TripleTerm,
+    /// `<< … >>`, which stands for the name of the triple.
+    ReifiedTriple,
+    /// `{| … |}`, statements about the name of the statement before it.
+    Annotation,
 }

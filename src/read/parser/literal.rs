@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rdf_structural_model::{LanguageTag, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
+use rdf_structural_model::{BaseDirection, LanguageTag, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
 
 use super::{Parser, core::Step, state::State};
 use crate::{
@@ -28,7 +28,19 @@ impl Parser {
             }
             Kind::Language => {
                 let tag = self.tag(Self::text(&bytes[1..])?)?;
-                self.terms.set_language(tag);
+                self.terms.set_language(tag, None);
+                self.state = State::ItemComplete;
+                Ok(Step::NEXT)
+            }
+            Kind::DirectedLanguage { dashes } => {
+                self.extended("RDF 1.2 base directions")?;
+                let direction = match &bytes[dashes + 2..] {
+                    b"ltr" => BaseDirection::Ltr,
+                    b"rtl" => BaseDirection::Rtl,
+                    _ => return Err(ReadError::Syntax("'ltr' or 'rtl' after '--'")),
+                };
+                let tag = self.tag(Self::text(&bytes[1..dashes])?)?;
+                self.terms.set_language(tag, Some(direction));
                 self.state = State::ItemComplete;
                 Ok(Step::NEXT)
             }

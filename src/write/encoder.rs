@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     item::{Item, Quantifier},
-    options::{ReadOptions, WriteLimits},
+    options::{Dialect, ReadOptions, WriteLimits},
     term::FormulaId,
 };
 
@@ -128,6 +128,15 @@ impl N3Encoder {
             nesting: Self::DEFAULT_NESTING_LIMIT,
             stopped: false,
         }
+    }
+
+    /// Which syntax the text may have. An item that needs other syntax is
+    /// [`WriteError::Unsupported`]. By default RDF 1.2 and quantifiers are
+    /// written.
+    #[must_use]
+    pub const fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.spelling.set_dialect(dialect);
+        self
     }
 
     /// How deep formulas may nest. Each level takes heap memory, never stack.

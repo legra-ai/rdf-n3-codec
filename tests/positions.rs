@@ -23,6 +23,7 @@ async fn places(document: &str, piece: usize) -> Vec<(&'static str, u64, String)
                 StatementOrigin::Written => "written",
                 StatementOrigin::List => "list",
                 StatementOrigin::Path => "path",
+                StatementOrigin::Reification => "reified",
             },
         };
         let position = reader.item_position().unwrap();
@@ -104,6 +105,26 @@ async fn lists_paths_and_names_have_places_of_their_own() {
             ("list", 6, "("),
             ("path", 6, "^"),
             ("written", 4, ":p"),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn reifications_are_where_their_syntax_is() {
+    let document = "@prefix : <urn:e:> .\n<< :s :p\n :o\n ~ :r >> :q <<\n :s :p 1 >>\n ~\n :n\n \
+                    {|\n :q 2 |}\n {| :q 3 |} , 4 .";
+    check(
+        document,
+        &[
+            ("reified", 4, "~"),
+            ("reified", 4, "<<"),
+            ("written", 4, ":q"),
+            ("reified", 6, "~"),
+            ("written", 9, ":q"),
+            ("reified", 10, "{|"),
+            ("written", 10, ":q"),
+            ("written", 4, ":q"),
         ],
     )
     .await;

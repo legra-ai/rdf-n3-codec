@@ -40,6 +40,23 @@ impl Operand {
         self.rope = rope;
     }
 
+    /// The part that `term` would be in an open statement, `inline` or spelled.
+    pub(super) fn repeated(
+        term: &Term<'_>,
+        inline: Option<Inline>,
+        role: Role,
+        formula: FormulaId,
+        spelling: &mut Spelling,
+    ) -> Result<Part, WriteError> {
+        let mut operand = Self::default();
+        if inline.is_none() {
+            spelling.term(term, role, formula, &mut operand.text)?;
+        }
+        operand.set_inline(inline, None);
+        operand.identify(term, formula);
+        Ok(operand.part)
+    }
+
     /// Names the term, which is `term`.
     fn identify(&mut self, term: &Term<'_>, formula: FormulaId) {
         if !self.is_inline() {
@@ -84,12 +101,18 @@ pub(super) struct Standing {
     pub(super) predicate: Part,
     /// Whether `hub` is the object.
     pub(super) inverse: bool,
+    /// The term at its end.
+    pub(super) other: Part,
+    /// Whether `other` is of the statement written last.
+    pub(super) recent: bool,
+    /// Whether that statement has a reifier. It stays open, as more may follow.
+    pub(super) annotated: bool,
     pub(super) text: Rope,
 }
 
 impl Standing {
     pub(super) const fn is_inline(&self) -> bool {
-        self.hub.inline.is_some() || self.predicate.inline.is_some()
+        self.hub.inline.is_some() || self.predicate.inline.is_some() || self.annotated
     }
 }
 
@@ -107,6 +130,12 @@ impl Level {
         spelling: &mut Spelling,
         operands: &mut Operands,
     ) -> Result<(), WriteError> {
+        let terms = [&statement.subject, &statement.predicate, &statement.object];
+        if terms.iter().any(|term| matches!(term, Term::Triple(_)))
+            && self.annotate(statement, spelling)?
+        {
+            return Ok(());
+        }
         if statement.origin == StatementOrigin::List {
             self.link(statement, spelling, operands)
         } else {
@@ -135,17 +164,18 @@ impl Level {
                 spelling.term(term, role, self.formula, &mut operand.text)?;
             }
         }
-        let (hub_term, hub, other) = if inverse {
-            (&statement.object, object, subject)
+        let (hub_term, hub, other_term, other) = if inverse {
+            (&statement.object, object, &statement.subject, subject)
         } else {
-            (&statement.subject, subject, object)
+            (&statement.subject, subject, &statement.object, object)
         };
         other.available()?;
         hub.identify(hub_term, self.formula);
+        other.identify(other_term, self.formula);
         predicate.identify(&statement.predicate, self.formula);
 
         let alone = statement.origin == StatementOrigin::Written && !statement.form.nested;
-        let (index, new_hub, new_predicate) = match self.continued(hub, predicate) {
+        let (index, new_hub, new_predicate) = match self.continued(hub, predicate, alone) {
             Some(index) => {
                 self.close(index + 1);
                 if alone {
@@ -178,6 +208,10 @@ impl Level {
             self.put(Place::Open(index), b" , ");
         }
         self.put_operand(index, other);
+        let open = &mut self.open[index];
+        std::mem::swap(&mut open.other, &mut other.part);
+        open.recent = true;
+        open.annotated = false;
         // Nothing continues a path, so its terms need not be kept.
         if statement.origin == StatementOrigin::Path && self.open[index].is_inline() {
             self.close(index);
@@ -186,15 +220,20 @@ impl Level {
     }
 
     /// The open statement that one with these parts continues.
-    fn continued(&self, hub: &Operand, predicate: &Operand) -> Option<usize> {
-        let candidates = if hub.is_used() || predicate.is_used() {
+    ///
+    /// What an annotation says of a statement does not, unless it must: more
+    /// reifiers of that statement may follow.
+    fn continued(&self, hub: &Operand, predicate: &Operand, alone: bool) -> Option<usize> {
+        let used = hub.is_used() || predicate.is_used();
+        let candidates = if used {
             0
         } else {
             self.open.len().saturating_sub(1)
         };
         (candidates..self.open.len()).rev().find(|index| {
             let open = &self.open[*index];
-            hub.continues(&open.hub)
+            (alone || used || !open.annotated)
+                && hub.continues(&open.hub)
                 && (!predicate.is_used() || predicate.continues(&open.predicate))
         })
     }

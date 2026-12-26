@@ -196,7 +196,12 @@ impl Parser {
     ) -> Seen {
         let closes = matches!(
             lexeme.kind,
-            Kind::CloseFormula | Kind::CloseList | Kind::CloseBracket
+            Kind::CloseFormula
+                | Kind::CloseList
+                | Kind::CloseBracket
+                | Kind::CloseTriple
+                | Kind::CloseReified
+                | Kind::CloseAnnotation
         );
         // A closing bracket belongs where its opening one does.
         let frame = if closes { self.frame } else { before.frame };
@@ -234,6 +239,7 @@ impl Parser {
     const fn role(kind: Kind, before: Before) -> TokenRole {
         match (before.state, kind) {
             (_, Kind::Dot | Kind::Semicolon | Kind::Comma) => TokenRole::Separator,
+            (_, Kind::Tilde) => TokenRole::Reifier,
             (State::Verb(_) | State::Of, _) => TokenRole::Verb,
             (State::Bracket | State::BracketName, _) => TokenRole::Subject,
             _ => before.frame.role.told(),
@@ -248,6 +254,7 @@ impl Role {
             Self::Predicate | Self::PredicateOf => TokenRole::Verb,
             Self::Object => TokenRole::Object,
             Self::Member => TokenRole::Member,
+            Self::Reifier => TokenRole::Reifier,
         }
     }
 }
