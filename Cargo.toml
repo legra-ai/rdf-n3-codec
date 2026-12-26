@@ -15,7 +15,7 @@ include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICEN
 all-features = true
 
 [dependencies]
-iri-namespace = "0.2.44"
+iri-namespace = "0.2.48"
 iri-rfc3987 = "0.3.24"
 memchr = "2"
 memory-budget = { version = "0.1.35", default-features = false }
