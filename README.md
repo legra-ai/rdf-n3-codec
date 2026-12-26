@@ -207,7 +207,9 @@ assert_eq!(
 ```
 
 It accepts and refuses the same documents as `N3Reader`, as both use one scanner and one
-grammar. `TokenEnd::spacing` says where white space is needed between two tokens.
+grammar. `TokenEnd::spacing` says where white space is needed between two tokens, also for
+texts that the caller changed. With `with_relative_iris`, a document that does not say its
+base is read too.
 
 ## Test suites
 

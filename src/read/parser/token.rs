@@ -3,11 +3,14 @@
 //! The states that [`Parser::step`] goes through say all that is told of a
 //! token, so the grammar has no part of its own for them.
 
+use iri_rfc3987::IriRef;
+
 use super::{
     Parser, Progress,
     emit::After,
-    frame::{Frame, Role, Structure, Subject},
+    frame::{Frame, Role, Subject},
     state::{Directive, State},
+    told::Class,
 };
 use crate::{
     ReadError,
@@ -17,12 +20,7 @@ use crate::{
         lines::LineBreaks,
         window::{Following, Window},
     },
-    term::IriView,
-    token::{
-        Bracket, Keyword, LineGap, NumberKind, PathPart, StatementPart, TokenFacts, TokenKind,
-        TokenRole,
-    },
-    vocabulary::Vocabulary,
+    token::{LineGap, PathPart, StatementPart, TokenFacts, TokenRole},
 };
 
 /// A token that the grammar accepted, still at the front of the window.
@@ -30,24 +28,7 @@ use crate::{
 pub(in crate::read) struct Seen {
     pub(in crate::read) lexeme: Lexeme,
     pub(in crate::read) facts: TokenFacts,
-    class: Class,
-}
-
-/// A [`TokenKind`] without its text.
-#[derive(Clone, Copy, Debug)]
-enum Class {
-    /// What the scanner says.
-    Scanned,
-    BareName,
-    PrefixLabel,
-    ListedWord,
-    Boolean,
-    Keyword(Keyword),
-    Open(Bracket),
-    Close(Bracket),
-    Comment {
-        is_detached: bool,
-    },
+    pub(super) class: Class,
 }
 
 /// What is kept from one token to the next.
@@ -59,13 +40,16 @@ pub(in crate::read) struct Trail {
     starts: bool,
     /// Whether a token was lent.
     begun: bool,
+    /// What the prefix whose label was lent last is declared for, if a valid
+    /// IRI follows.
+    pub(super) declared: Option<IriRef<String>>,
 }
 
 /// The parser before it took a token.
 #[derive(Clone, Copy)]
-struct Before {
-    state: State,
-    frame: Frame,
+pub(super) struct Before {
+    pub(super) state: State,
+    pub(super) frame: Frame,
     depth: usize,
 }
 
@@ -98,13 +82,21 @@ impl Parser {
                 };
                 self.comment(token, is_detached)
             } else {
-                let subject = if token.kind == Kind::OpenBracket && self.state == State::Item {
-                    let Some(subject) = self.subject_of_properties(token, window)? else {
-                        return Ok(Progress::Input);
-                    };
-                    subject
-                } else {
-                    Subject::Blank
+                let subject = match (token.kind, self.state) {
+                    (Kind::OpenBracket, State::Item) => {
+                        let Some(subject) = self.subject_of_properties(token, window)? else {
+                            return Ok(Progress::Input);
+                        };
+                        subject
+                    }
+                    (Kind::Name { .. }, State::Directive(Directive::Label { .. })) => {
+                        let Some(iri) = window.following_iri(token)? else {
+                            return Ok(Progress::Input);
+                        };
+                        trail.declared = iri.and_then(|iri| self.declared(iri).ok());
+                        Subject::Blank
+                    }
+                    _ => Subject::Blank,
                 };
                 let word = self.word(token, window.bytes(token))?;
                 let before = Before {
@@ -143,6 +135,11 @@ impl Parser {
         } else {
             LineGap::SameLine
         }
+    }
+
+    /// What the prefix that is being declared gets for the reference `iri`.
+    fn declared(&self, iri: &[u8]) -> Result<IriRef<String>, ReadError> {
+        self.names.declared(Self::reference(iri)?)
     }
 
     /// Whether `id` follows the `[` at the front.
@@ -242,107 +239,6 @@ impl Parser {
             _ => before.frame.role.told(),
         }
     }
-
-    fn class(&self, kind: Kind, before: Before, word: Word, subject: Subject) -> Class {
-        match (kind, before.state) {
-            (Kind::Word, State::Directive(Directive::Keyword { .. })) => Class::ListedWord,
-            (Kind::Name { .. }, State::Directive(Directive::Label { .. })) => Class::PrefixLabel,
-            (Kind::Word | Kind::AtWord, _) => match word {
-                Word::Keyword(keyword) => self.keyword(keyword),
-                Word::Name | Word::Unknown => Class::BareName,
-            },
-            (Kind::Equals, _) => Class::Keyword(Keyword::SameAs),
-            (Kind::Implies, _) => Class::Keyword(Keyword::Implies),
-            (Kind::ImpliedBy, _) => Class::Keyword(Keyword::ImpliedBy),
-            (Kind::Inverse, _) => Class::Keyword(Keyword::Inverse),
-            (Kind::OpenFormula, _) => Class::Open(Bracket::Formula),
-            (Kind::OpenList, _) => Class::Open(Bracket::List),
-            (Kind::OpenBracket, _) => Class::Open(subject.bracket()),
-            (Kind::CloseFormula, _) => Class::Close(Bracket::Formula),
-            (Kind::CloseList, _) => Class::Close(Bracket::List),
-            (Kind::CloseBracket, _) => Class::Close(match before.frame.structure {
-                Structure::PropertyList(subject) => subject.bracket(),
-                _ => Bracket::BlankNodePropertyList,
-            }),
-            _ => Class::Scanned,
-        }
-    }
-
-    /// The class of a keyword that the parser has just taken.
-    const fn keyword(&self, keyword: keywords::Keyword) -> Class {
-        let dot = !matches!(
-            self.state,
-            State::Directive(Directive::Label { dot: false } | Directive::Base { dot: false })
-        );
-        Class::Keyword(match keyword {
-            keywords::Keyword::True | keywords::Keyword::False => return Class::Boolean,
-            keywords::Keyword::A => Keyword::A,
-            keywords::Keyword::Is => Keyword::Is,
-            keywords::Keyword::Of => Keyword::Of,
-            keywords::Keyword::Has => Keyword::Has,
-            keywords::Keyword::Id => Keyword::Id,
-            keywords::Keyword::Prefix if dot => Keyword::Prefix,
-            keywords::Keyword::Prefix => Keyword::SparqlPrefix,
-            keywords::Keyword::Base if dot => Keyword::Base,
-            keywords::Keyword::Base => Keyword::SparqlBase,
-            keywords::Keyword::Keywords => Keyword::Keywords,
-            keywords::Keyword::ForAll => Keyword::ForAll,
-            keywords::Keyword::ForSome => Keyword::ForSome,
-        })
-    }
-
-    /// The kind of `seen`, whose text is `text`.
-    pub(in crate::read) fn kind<'a>(
-        &'a self,
-        seen: Seen,
-        text: &'a str,
-    ) -> Result<TokenKind<'a>, ReadError> {
-        Ok(match (seen.class, seen.lexeme.kind) {
-            (Class::BareName, _) => TokenKind::BareName {
-                namespace: self.names.view("")?,
-            },
-            (Class::PrefixLabel, _) => TokenKind::PrefixLabel {
-                prefix: &text[..text.len() - 1],
-            },
-            (Class::ListedWord, _) => TokenKind::ListedWord,
-            (Class::Boolean, _) => TokenKind::Boolean,
-            (Class::Keyword(keyword), _) => TokenKind::Keyword(keyword),
-            (Class::Open(bracket), _) => TokenKind::Open(bracket),
-            (Class::Close(bracket), _) => TokenKind::Close(bracket),
-            (Class::Comment { is_detached }, _) => TokenKind::Comment {
-                text: &text[1..],
-                is_detached,
-            },
-            (Class::Scanned, Kind::Name { colon }) => TokenKind::PrefixedName {
-                prefix: &text[..colon],
-                local: &text[colon + 1..],
-                namespace: self.names.view(&text[..colon])?,
-            },
-            (Class::Scanned, kind) => Self::scanned(kind, text)?,
-        })
-    }
-
-    /// A kind that needs nothing but the scanner.
-    fn scanned(kind: Kind, text: &str) -> Result<TokenKind<'_>, ReadError> {
-        Ok(match kind {
-            Kind::Iri => TokenKind::Iri,
-            Kind::Blank => TokenKind::BlankNode { label: &text[2..] },
-            Kind::QuickVariable => TokenKind::Variable { name: &text[1..] },
-            Kind::ShortString | Kind::LongString => TokenKind::String,
-            Kind::Language => TokenKind::LanguageTag { tag: &text[1..] },
-            Kind::Datatype => TokenKind::DatatypeMark,
-            Kind::Number(Vocabulary::Integer) => TokenKind::Number(NumberKind::Integer),
-            Kind::Number(Vocabulary::Decimal) => TokenKind::Number(NumberKind::Decimal),
-            Kind::Number(_) => TokenKind::Number(NumberKind::Double),
-            Kind::Dot => TokenKind::Dot,
-            Kind::Semicolon => TokenKind::Semicolon,
-            Kind::Comma => TokenKind::Comma,
-            Kind::Forward => TokenKind::Forward,
-            Kind::Backward => TokenKind::Backward,
-            // The parser takes none of these without a class of its own.
-            _ => return Err(ReadError::Syntax("an N3 token")),
-        })
-    }
 }
 
 impl Role {
@@ -353,23 +249,5 @@ impl Role {
             Self::Object => TokenRole::Object,
             Self::Member => TokenRole::Member,
         }
-    }
-}
-
-impl Subject {
-    const fn bracket(self) -> Bracket {
-        match self {
-            Self::Blank => Bracket::BlankNodePropertyList,
-            Self::Iri => Bracket::IriPropertyList,
-        }
-    }
-}
-
-impl crate::read::names::Names {
-    /// The namespace of a prefix that the parser has already looked up.
-    fn view(&self, prefix: &str) -> Result<IriView<'_>, ReadError> {
-        self.namespace(prefix)
-            .map(|namespace| IriView::new_unchecked(namespace.as_str()))
-            .ok_or(ReadError::Syntax("a declared prefix"))
     }
 }

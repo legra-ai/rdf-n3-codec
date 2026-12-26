@@ -16,15 +16,19 @@ pub enum TokenKind<'a> {
         /// The part after it.
         local: &'a str,
         /// What the prefix stands for here. A later declaration may change it.
+        /// With [`RelativeIris::Kept`](crate::RelativeIris::Kept) it can be a
+        /// relative reference, not an IRI:
+        /// [`Token::namespace`](super::Token::namespace) says which it is.
         namespace: IriView<'a>,
     },
     /// A name without a colon, in the namespace of the empty prefix. Only
     /// documents with `@keywords` have these.
     BareName {
-        /// What the empty prefix stands for here.
+        /// What the empty prefix stands for here, as for a prefixed name.
         namespace: IriView<'a>,
     },
     /// The prefix that a declaration defines, with its colon.
+    /// [`Token::namespace`](super::Token::namespace) is what it gets.
     PrefixLabel {
         /// The part before the colon.
         prefix: &'a str,

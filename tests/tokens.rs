@@ -163,20 +163,23 @@ async fn names_have_the_namespace_in_force() {
             TokenKind::BareName { namespace } => {
                 names.push(format!("{}||<{}>", token.text(), namespace.as_str()))
             }
-            TokenKind::PrefixLabel { prefix } => names.push(format!("declare {prefix}")),
+            TokenKind::PrefixLabel { prefix } => {
+                let namespace = token.namespace().unwrap();
+                names.push(format!("declare {prefix}|<{}>", namespace.as_str()));
+            }
             _ => {}
         }
     }
     assert_eq!(
         names,
         [
-            "declare p",
+            "declare p|<urn:1:>",
             "p|a\\-b|<urn:1:>",
             "p|c|<urn:1:>",
-            "declare p",
+            "declare p|<urn:2:>",
             "p|a|<urn:2:>",
             "p||<urn:2:>",
-            "declare ",
+            "declare |<urn:3:>",
             "x||<urn:3:>",
             "|y|<urn:3:>",
         ]
@@ -224,6 +227,8 @@ async fn the_limit_holds_for_what_is_looked_ahead_at() {
         (format!("<urn:a> .\n# c\n{space}\n"), 10),
         (format!("<urn:a> <urn:b> [{comments}] ."), 16),
         (format!("<urn:a> <urn:b> [{space}] ."), 16),
+        (format!("@prefix a: {comments} <urn:a> ."), 8),
+        (format!("PREFIX a: {space} <urn:a>"), 7),
     ] {
         for piece in [1, 5, 4096] {
             let mut reader = N3TokenReader::new(Pieces::of(document.as_bytes(), piece), limits)

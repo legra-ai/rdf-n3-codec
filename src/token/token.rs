@@ -2,7 +2,7 @@
 
 use rdf_structural_model::DocumentPosition;
 
-use super::{LineGap, PathPart, StatementPart, TokenEnd, TokenKind, TokenRole};
+use super::{LineGap, Namespace, PathPart, StatementPart, TokenEnd, TokenKind, TokenRole};
 
 /// A token of a document. It borrows from the reader until the next pull.
 #[derive(Clone, Copy, Debug)]
@@ -10,6 +10,7 @@ pub struct Token<'a> {
     pub(crate) text: &'a str,
     pub(crate) position: DocumentPosition,
     pub(crate) kind: TokenKind<'a>,
+    pub(crate) namespace: Option<Namespace<'a>>,
     pub(crate) facts: TokenFacts,
 }
 
@@ -40,6 +41,17 @@ impl<'a> Token<'a> {
     #[must_use]
     pub const fn kind(&self) -> TokenKind<'a> {
         self.kind
+    }
+
+    /// What its prefix stands for: that of a prefixed name, the empty one of a
+    /// name without a colon, and the one that a declaration defines.
+    ///
+    /// The label in a declaration has the namespace that it gets there. So a
+    /// program that gives prefixes other labels can write the new one at once.
+    /// It has none if no valid IRI follows it, which the next pull reports.
+    #[must_use]
+    pub const fn namespace(&self) -> Option<Namespace<'a>> {
+        self.namespace
     }
 
     /// The part of its statement that it belongs to.
@@ -77,6 +89,6 @@ impl<'a> Token<'a> {
     /// before it.
     #[must_use]
     pub fn end(&self) -> TokenEnd {
-        TokenEnd::of(self)
+        TokenEnd::of(self.text)
     }
 }

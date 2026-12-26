@@ -100,7 +100,7 @@ impl Parser {
     }
 
     /// The text between the angle brackets.
-    fn reference(bytes: &[u8]) -> Result<&str, ReadError> {
+    pub(super) fn reference(bytes: &[u8]) -> Result<&str, ReadError> {
         Self::text(&bytes[1..bytes.len() - 1])
     }
 
