@@ -16,7 +16,7 @@ all-features = true
 
 [dependencies]
 iri-namespace = "0.2.48"
-iri-rfc3987 = "0.3.24"
+iri-rfc3987 = "0.3.30"
 memchr = "2"
 memory-budget = { version = "0.1.35", default-features = false }
 rdf-structural-model = "0.7.40"
