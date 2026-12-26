@@ -27,7 +27,7 @@ impl Scanner<'_> {
         loop {
             let Some(found) = self.find(at, |rest| memchr::memchr3(quote, b'\\', b'\n', rest))
             else {
-                return self.unterminated(at);
+                return self.unterminated(at.max(self.bytes.len()));
             };
             match self.bytes[found] {
                 b'\\' if found + 1 >= self.bytes.len() => return self.unterminated(found),
@@ -45,7 +45,7 @@ impl Scanner<'_> {
         let mut at = self.seen.max(3);
         loop {
             let Some(found) = self.find(at, |rest| memchr::memchr2(quote, b'\\', rest)) else {
-                return self.unterminated(at);
+                return self.unterminated(at.max(self.bytes.len()));
             };
             if self.bytes[found] == b'\\' {
                 if found + 1 >= self.bytes.len() {

@@ -2,7 +2,7 @@
 
 use rdf_structural_model::DocumentPosition;
 
-use super::ahead::Ahead;
+use super::{ahead::Ahead, unfinished::Unfinished};
 use crate::{
     ReadError,
     read::{
@@ -44,6 +44,8 @@ pub(in crate::read) struct Window {
     pub(super) front: Option<Lexeme>,
     /// How much of an incomplete token is scanned.
     pub(super) seen: usize,
+    /// The same, for a token that is scanned from its start again.
+    unfinished: Option<Unfinished>,
     /// Whether the last byte consumed is a period that ended a statement.
     pub(super) after_dot: bool,
     /// The longest token.
@@ -71,6 +73,7 @@ impl Window {
             comments: None,
             front: None,
             seen: 0,
+            unfinished: None,
             after_dot: false,
             limit,
             lines: LineBreaks::default(),
@@ -140,6 +143,13 @@ impl Window {
         if self.after_dot && first.is_ascii_digit() {
             return Err(ReadError::Syntax("no digit right after the period"));
         }
+        if !self.ended
+            && live.len() <= self.limit
+            && !Unfinished::is_worth_scanning(&mut self.unfinished, live)
+        {
+            return Ok(None);
+        }
+        self.unfinished = None;
         match Scanner::new(live, self.ended, mode, self.seen).scan() {
             Scan::Token(token) if token.length <= self.limit => {
                 self.seen = 0;
@@ -148,6 +158,9 @@ impl Window {
             }
             Scan::More { seen } if live.len() <= self.limit.saturating_add(Self::LOOKAHEAD) => {
                 self.seen = seen;
+                if seen == 0 {
+                    self.unfinished = Some(Unfinished::new(live));
+                }
                 Ok(None)
             }
             Scan::Fail(error) => Err(error),
