@@ -133,6 +133,16 @@ a statement that a list or a path implies at the `(`, `!` or `^`. The reader the
 two places for each open structure, and counts line ends only from the last place it
 looked up, so each byte is counted once. Without that option it keeps nothing.
 
+A byte order mark is skipped only as the first three bytes of the document. It counts in
+positions, which are those in the source.
+
+## Comments
+
+With `with_comments`, `take_comments` hands over the comments up to the token that
+completed the last item. Each has its text, its position, whether a token comes before it
+on its line, and whether an empty line follows. What a comment belongs to is left to the
+caller. Without that option comments are skipped as they arrive, at any length.
+
 ## Limits
 
 The input buffer has 2 KiB by default, set with `with_memory_budget`, and grows only to
@@ -146,6 +156,7 @@ hold a longer token.
 | Text of terms held for open structures | 4 MiB, or 32 tokens if that is more | `HeldTextLimit` |
 | Quantified names in scope | 10,000 | `QuantifierLimit` |
 | Words that `@keywords` lists | 64 | `KeywordLimit` |
+| Comments that the caller has not taken | set by the caller | `CommentLimit` |
 
 Nesting uses the heap, never the call stack, so its limit may be raised freely.
 

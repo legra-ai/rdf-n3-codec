@@ -1,5 +1,7 @@
 //! The public reader.
 
+use std::num::NonZeroUsize;
+
 use iri_namespace::PrefixMap;
 use iri_rfc3987::Iri;
 use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
@@ -7,6 +9,7 @@ use rdf_structural_model::DocumentPosition;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use super::{
+    comments::{Comment, Comments},
     parser::{Emit, Parser, Progress},
     window::Window,
 };
@@ -142,6 +145,16 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
         self
     }
 
+    /// Keeps the comments, for [`Self::take_comments`]. Those that are not
+    /// taken may hold `limit` bytes, each its text and the size of a
+    /// [`Comment`]; more is [`ReadError::CommentLimit`]. Set it before the
+    /// first pull.
+    #[must_use]
+    pub fn with_comments(mut self, limit: NonZeroUsize) -> Self {
+        self.window.keep_comments(Comments::new(limit));
+        self
+    }
+
     /// The size of the input buffer. Set it before the first pull; later it
     /// has no effect.
     ///
@@ -217,6 +230,41 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
         self.parser.names().prefixes()
     }
 
+    /// Takes the comments that were read since the last call, in the order of
+    /// the document. There are none without [`Self::with_comments`].
+    ///
+    /// After each item these are all comments up to the token that completed
+    /// it. A comment behind the period of a statement comes with the next
+    /// item, or after the last one; [`Comment::is_beside`] tells it apart.
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    ///
+    /// use rdf_n3_codec::{N3Reader, ReadLimits};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let document = "# Parents\n{ ?x <urn:parent> ?y } => { ?y <urn:child> ?x } . # a rule";
+    /// let limit = NonZeroUsize::new(1 << 16).ok_or("zero")?;
+    /// let limits = ReadLimits { token_bytes: limit, prefixes: 1_000 };
+    /// let mut reader = N3Reader::new(document.as_bytes(), limits).with_comments(limit);
+    /// let mut comments = Vec::new();
+    /// while reader.lend_item().await?.is_some() {
+    ///     comments.append(&mut reader.take_comments());
+    /// }
+    /// comments.append(&mut reader.take_comments());
+    /// assert_eq!(comments[0].text(), " Parents");
+    /// assert!(!comments[0].is_beside() && comments[1].is_beside());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn take_comments(&mut self) -> Vec<Comment> {
+        self.window
+            .comments_mut()
+            .map(Comments::take)
+            .unwrap_or_default()
+    }
+
     /// Where the item is written that [`Self::lend_item`] returned last, if
     /// [`Self::with_item_positions`] asked for it:
     ///
@@ -237,7 +285,8 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
         }
     }
 
-    /// Where reading failed: the start of the token that could not be read.
+    /// Where reading failed: the start of the token that could not be read, or
+    /// the place in a comment.
     #[must_use]
     pub const fn error_position(&self) -> Option<DocumentPosition> {
         self.error_position

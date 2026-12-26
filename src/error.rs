@@ -57,6 +57,12 @@ pub enum ReadError {
         /// The limit.
         limit: usize,
     },
+    /// The comments that the caller has not taken hold too much. See
+    /// [`N3Reader::with_comments`](crate::N3Reader::with_comments).
+    CommentLimit {
+        /// The limit in bytes.
+        limit: usize,
+    },
     /// An earlier pull failed.
     Stopped,
 }
@@ -82,6 +88,7 @@ impl fmt::Display for ReadError {
             }
             Self::QuantifierLimit { limit } => write!(f, "quantified names exceed {limit}"),
             Self::KeywordLimit { limit } => write!(f, "unknown keywords exceed {limit}"),
+            Self::CommentLimit { limit } => write!(f, "comments exceed {limit} bytes"),
             Self::Stopped => f.write_str("reader stopped after an error"),
         }
     }
