@@ -28,6 +28,10 @@ impl Make {
         Term::Iri((&self.a).into())
     }
 
+    pub fn first(&self) -> Term<'_> {
+        Term::Iri((&self.first).into())
+    }
+
     /// `term <urn:a> <urn:a>`.
     pub fn about<'a>(&'a self, term: Term<'a>) -> Item<'a> {
         Item::Statement(Statement::new(term, self.a(), self.a()))

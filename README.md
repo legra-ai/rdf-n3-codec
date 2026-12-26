@@ -117,8 +117,40 @@ A slow sink slows the caller. Only text that waits for its place is held, up to
 `held_bytes`: open formulas, and formulas and lists that no statement has used yet.
 What N3 cannot say, such as a second use of a formula, is a typed error.
 
+### In memory, without async
+
+`N3Encoder` is the encoder inside the writer. It appends the same text to a `Vec` of the
+caller, and does no I/O at all:
+
+```rust
+use std::num::NonZeroUsize;
+
+use rdf_n3_codec::{IriView, Item, N3Encoder, Statement, Term, WriteLimits};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let limits = WriteLimits {
+    held_bytes: NonZeroUsize::new(1 << 20).ok_or("zero")?,
+    prefixes: 100,
+};
+let mut encoder = N3Encoder::new(limits);
+let mut text = Vec::new();
+let iri = |text| Term::Iri(IriView::new_unchecked(text));
+for object in ["urn:ex:b", "urn:ex:c"] {
+    let statement = Statement::new(iri("urn:ex:a"), iri("urn:ex:p"), iri(object));
+    encoder.encode_item(&Item::Statement(statement), &mut text)?;
+}
+encoder.finish(&mut text)?;
+assert_eq!(text, b"<urn:ex:a> <urn:ex:p> <urn:ex:b> , <urn:ex:c> .\n");
+# Ok(())
+# }
+```
+
+Several tasks can write one document in pieces: `with_declared_prefixes` gives an encoder
+the prefixes that the first piece declares, so that it uses them and does not declare
+them again. The documentation of `N3Encoder` shows this.
+
 A program that has checked its IRIs already, or that made them itself, need not parse
-them for the writer: `IriView::new_unchecked` takes their text as it is.
+them for the writer or the encoder: `IriView::new_unchecked` takes their text as it is.
 
 ### Speed
 
@@ -128,12 +160,13 @@ statements, written to memory (macOS on Apple silicon; terms were made before):
 
 | Writer | 7 prefixes | No prefixes |
 | --- | --- | --- |
-| `N3Writer` | 1,374 | 921 |
+| `N3Encoder` | 1,355 | 907 |
+| `N3Writer` | 1,376 | 921 |
 | `N3Writer` 0.0.2 | 3,639 | 2,218 |
 | `TurtleWriter` of rdf-turtle-codec 0.0.41 | 1,353 | 864 |
 | `TurtleSerializer` of oxttl 0.2.6 | 3,024 | 1,959 |
 
-The writer itself held 3 KiB at most.
+The writer and the encoder themselves held 3 KiB at most.
 
 ## Test suites
 

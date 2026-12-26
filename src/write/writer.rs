@@ -1,20 +1,11 @@
 //! The public writer.
 
-use iri_namespace::PrefixLabel;
+use iri_namespace::{PrefixLabel, PrefixMap};
 use iri_rfc3987::Iri;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 
-use super::{
-    WriteError,
-    level::{Level, Place},
-    spelling::Spelling,
-    statement::Operands,
-};
-use crate::{
-    item::{Item, Quantifier},
-    options::{ReadOptions, WriteLimits},
-    term::FormulaId,
-};
+use super::{WriteError, encoder::N3Encoder};
+use crate::{item::Item, options::WriteLimits};
 
 /// Writes an N3 document item by item to an [`AsyncWrite`].
 ///
@@ -82,53 +73,54 @@ use crate::{
 /// only when asked, so put a buffer in front of a sink whose writes are
 /// expensive.
 ///
+/// To collect a document in memory, use [`N3Encoder`], which needs no `async`.
+///
 /// An error, or a call that is dropped before it returns, stops the writer: the
 /// output may end in the middle of a statement.
 pub struct N3Writer<W> {
     sink: W,
-    spelling: Spelling,
-    /// The document and the open formulas in it.
-    levels: Vec<Level>,
-    last_formula: FormulaId,
-    operands: Operands,
-    scratch: Vec<u8>,
-    held: usize,
-    held_limit: usize,
-    nesting: usize,
+    encoder: N3Encoder,
+    /// Whether the sink failed, or a call was dropped.
     stopped: bool,
 }
 
 impl<W: AsyncWrite + Unpin> N3Writer<W> {
     /// How deep formulas may nest by default: as deep as the reader accepts.
-    pub const DEFAULT_NESTING_LIMIT: usize = ReadOptions::NESTING;
+    pub const DEFAULT_NESTING_LIMIT: usize = N3Encoder::DEFAULT_NESTING_LIMIT;
 
     /// A writer of one document to `sink`.
     pub fn new(sink: W, limits: WriteLimits) -> Self {
+        Self::with_encoder(sink, N3Encoder::new(limits))
+    }
+
+    /// Writes the text of `encoder` to `sink`.
+    pub const fn with_encoder(sink: W, encoder: N3Encoder) -> Self {
         Self {
             sink,
-            spelling: Spelling::new(limits, ReadOptions::QUANTIFIERS),
-            levels: vec![Level::new(FormulaId::DOCUMENT)],
-            last_formula: FormulaId::DOCUMENT,
-            operands: Operands::default(),
-            scratch: Vec::new(),
-            held: 0,
-            held_limit: limits.held_bytes.get(),
-            nesting: Self::DEFAULT_NESTING_LIMIT,
+            encoder,
             stopped: false,
         }
     }
 
     /// How deep formulas may nest. Each level takes heap memory, never stack.
     #[must_use]
-    pub const fn with_nesting_limit(mut self, levels: usize) -> Self {
-        self.nesting = levels;
+    pub fn with_nesting_limit(mut self, levels: usize) -> Self {
+        self.encoder = self.encoder.with_nesting_limit(levels);
         self
     }
 
     /// How many names of `@forAll` and `@forSome` may be in scope at once.
     #[must_use]
-    pub const fn with_quantifier_limit(mut self, names: usize) -> Self {
-        self.spelling.quantifiers.limit(names);
+    pub fn with_quantifier_limit(mut self, names: usize) -> Self {
+        self.encoder = self.encoder.with_quantifier_limit(names);
+        self
+    }
+
+    /// Uses `prefixes` without declaring them, for a sink that has the
+    /// declarations already: see [`N3Encoder::with_declared_prefixes`].
+    #[must_use]
+    pub fn with_declared_prefixes(mut self, prefixes: &PrefixMap) -> Self {
+        self.encoder = self.encoder.with_declared_prefixes(prefixes);
         self
     }
 
@@ -145,18 +137,7 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
         namespace: &Iri<String>,
     ) -> Result<(), WriteError> {
         self.start()?;
-        let [document] = &mut *self.levels else {
-            return Err(WriteError::Incomplete);
-        };
-        if !document.pending.is_empty() {
-            return Err(WriteError::Incomplete);
-        }
-        document.finish()?;
-        self.scratch.clear();
-        self.spelling
-            .declare_prefix(label, namespace, &mut self.scratch)?;
-        self.scratch.push(b'\n');
-        document.put(Place::Open(0), &self.scratch);
+        self.encoder.stage_prefix(label, namespace)?;
         self.emit().await
     }
 
@@ -167,7 +148,7 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
     /// The sink failed, N3 cannot write the item, or it exceeds a limit.
     pub async fn write_item(&mut self, item: &Item<'_>) -> Result<(), WriteError> {
         self.start()?;
-        self.stage(item)?;
+        self.encoder.stage_item(item)?;
         self.emit().await
     }
 
@@ -191,16 +172,14 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
     /// [`WriteError::Incomplete`] if a formula or list is open; the sink failed.
     pub async fn finish(mut self) -> Result<W, WriteError> {
         self.start()?;
-        let [document] = &mut *self.levels else {
-            return Err(WriteError::Incomplete);
-        };
-        document.finish()?;
+        self.encoder.stage_end()?;
         self.emit().await?;
         self.sink.flush().await.map_err(WriteError::Io)?;
         Ok(self.sink)
     }
 
     /// Until [`Self::emit`] is through, the writer counts as stopped.
+    #[inline(always)]
     const fn start(&mut self) -> Result<(), WriteError> {
         if self.stopped {
             return Err(WriteError::Stopped);
@@ -209,89 +188,13 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
         Ok(())
     }
 
-    /// Turns the item into text.
-    fn stage(&mut self, item: &Item<'_>) -> Result<(), WriteError> {
-        match item {
-            Item::FormulaStart { formula, parent } => self.open_formula(*formula, *parent),
-            Item::FormulaEnd { formula } => self.close_formula(*formula),
-            Item::Quantifier(quantifier) => self.quantifier(quantifier),
-            Item::Statement(statement) => {
-                let level = Self::level(&mut self.levels, statement.formula)?;
-                match level.plain(statement) {
-                    Some(plain) => level.write_plain(&plain, &mut self.spelling),
-                    None => level.place(statement, &mut self.spelling, &mut self.operands),
-                }
-            }
-        }
-    }
-
-    /// The innermost level, which must be that of `formula`.
-    fn level(levels: &mut [Level], formula: FormulaId) -> Result<&mut Level, WriteError> {
-        levels
-            .last_mut()
-            .filter(|level| level.formula == formula)
-            .ok_or(WriteError::OtherFormula(formula))
-    }
-
-    fn open_formula(&mut self, formula: FormulaId, parent: FormulaId) -> Result<(), WriteError> {
-        Self::level(&mut self.levels, parent)?;
-        if formula <= self.last_formula {
-            return Err(WriteError::FormulaOrder(formula));
-        }
-        if self.levels.len() > self.nesting {
-            return Err(WriteError::NestingLimit {
-                limit: self.nesting,
-            });
-        }
-        self.last_formula = formula;
-        self.levels.push(Level::new(formula));
-        Ok(())
-    }
-
-    fn close_formula(&mut self, formula: FormulaId) -> Result<(), WriteError> {
-        Self::level(&mut self.levels, formula)?.finish()?;
-        if formula.is_document() {
-            return Err(WriteError::OtherFormula(formula));
-        }
-        if let Some(mut level) = self.levels.pop() {
-            self.held += level.take_added() + "{ }".len();
-            self.spelling.quantifiers.close(formula);
-            if let Some(parent) = self.levels.last_mut() {
-                parent.pending.push(level.into_fragment());
-            }
-        }
-        Ok(())
-    }
-
-    fn quantifier(&mut self, quantifier: &Quantifier<'_>) -> Result<(), WriteError> {
-        let level = Self::level(&mut self.levels, quantifier.variable.scope())?;
-        level.finish()?;
-        self.scratch.clear();
-        self.spelling
-            .declare_variable(quantifier, &mut self.scratch)?;
-        level.begin(Place::Open(0));
-        level.put(Place::Open(0), &self.scratch);
-        level.end(Place::Open(0));
-        Ok(())
-    }
-
-    /// Hands the text of the document to the sink, and checks the rest.
+    /// Hands the text that is ready to the sink.
+    #[inline(always)]
     async fn emit(&mut self) -> Result<(), WriteError> {
-        if let Some(level) = self.levels.last_mut() {
-            self.held += level.take_added();
+        for piece in self.encoder.ready() {
+            self.sink.write_all(piece).await.map_err(WriteError::Io)?;
         }
-        if let Some(document) = self.levels.first_mut() {
-            for piece in document.text.pieces() {
-                self.sink.write_all(piece).await.map_err(WriteError::Io)?;
-                self.held -= piece.len();
-            }
-            document.text.clear();
-        }
-        if self.held > self.held_limit {
-            return Err(WriteError::HeldTextLimit {
-                limit: self.held_limit,
-            });
-        }
+        self.encoder.clear_ready();
         self.stopped = false;
         Ok(())
     }

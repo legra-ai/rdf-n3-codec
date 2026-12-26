@@ -29,6 +29,33 @@ impl Rope {
         &mut self.pieces[last]
     }
 
+    #[inline(always)]
+    pub(super) fn len(&self) -> usize {
+        self.pieces.iter().map(Vec::len).sum()
+    }
+
+    /// Takes over a buffer of the caller as the first piece, so that text goes
+    /// right behind its contents. The rope must be empty.
+    #[inline(always)]
+    pub(super) fn borrow_front(&mut self, buffer: &mut Vec<u8>) {
+        debug_assert!(self.is_empty());
+        self.pieces.clear();
+        self.pieces.push_back(std::mem::take(buffer));
+    }
+
+    /// Gives the buffer back, with all text in it.
+    #[inline(always)]
+    pub(super) fn return_front(&mut self, buffer: &mut Vec<u8>) {
+        if let Some(front) = self.pieces.pop_front() {
+            *buffer = front;
+        }
+        if !self.pieces.is_empty() {
+            self.pieces
+                .drain(..)
+                .for_each(|piece| buffer.extend_from_slice(&piece));
+        }
+    }
+
     pub(super) fn push(&mut self, text: &[u8]) {
         self.tail().extend_from_slice(text);
     }
@@ -110,5 +137,28 @@ mod tests {
         assert_eq!(text, format!("(a{long}b)").into_bytes());
         outer.clear();
         assert!(outer.is_empty());
+    }
+
+    #[test]
+    fn a_borrowed_buffer_stays_in_front() {
+        for (count, size) in [(0, 0), (1, 1), (3, 1), (3, Rope::JOINED), (40, 700)] {
+            let mut buffer = Vec::with_capacity(1 << 20);
+            buffer.extend_from_slice(b"before ");
+            let place = buffer.as_ptr();
+            let mut rope = Rope::default();
+            rope.borrow_front(&mut buffer);
+            rope.push(b"{");
+            let mut inner = Rope::default();
+            for _ in 0..count {
+                inner.push_back(vec![b'x'; size]);
+            }
+            rope.append(inner);
+            rope.push(b"}");
+            rope.return_front(&mut buffer);
+            let text = format!("before {{{}}}", "x".repeat(count * size));
+            assert_eq!(buffer, text.into_bytes());
+            assert_eq!(buffer.as_ptr(), place, "the buffer is the caller's");
+            assert!(rope.is_empty());
+        }
     }
 }

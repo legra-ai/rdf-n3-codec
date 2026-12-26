@@ -22,4 +22,4 @@ pub use read::N3Reader;
 pub use term::{
     BlankNodeView, FormulaId, IriView, LanguageView, LiteralView, Term, VariableKind, VariableView,
 };
-pub use write::{N3Writer, WriteError};
+pub use write::{N3Encoder, N3Writer, WriteError};

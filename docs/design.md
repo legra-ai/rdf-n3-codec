@@ -219,6 +219,16 @@ last few namespaces, and the last few IRIs that have no prefix.
 - A number or Boolean is written without quotes if its datatype was implied and its
   lexical form implies it. All others keep their quotes and datatype.
 
+### The encoder
+
+`N3Encoder` turns items into text without a sink and without `async`. `N3Writer` holds one
+and hands its text to the sink, so there is one implementation. The encoder appends to a
+buffer of the caller: plain statements go right into it, and an error leaves it as it was.
+
+After `finish` the text is complete, and the encoder can start another piece. A document
+can be put together from pieces of several encoders. Only one declares the prefixes; the
+others get them by `with_declared_prefixes`.
+
 ### Back-pressure
 
 A call returns once the sink has accepted the text that is ready. The last statement
