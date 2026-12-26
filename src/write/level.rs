@@ -19,7 +19,7 @@ use crate::term::{FormulaId, Term};
 pub(super) struct Level {
     pub(super) formula: FormulaId,
     pub(super) text: Rope,
-    aside: Rope,
+    pub(super) aside: Rope,
     /// Formulas and lists that no statement has used, in the order of their
     /// beginning.
     pub(super) pending: Vec<Fragment>,
@@ -28,7 +28,7 @@ pub(super) struct Level {
     pub(super) open: Vec<Standing>,
     spare: Option<Standing>,
     /// Bytes added since [`Self::take_added`].
-    added: usize,
+    pub(super) added: usize,
 }
 
 /// Where text goes.
@@ -69,9 +69,9 @@ impl Level {
         }
     }
 
-    pub(super) fn put(&mut self, place: Place, text: &str) {
+    pub(super) fn put(&mut self, place: Place, text: &[u8]) {
         self.added += text.len();
-        self.rope(place).push_str(text);
+        self.rope(place).push(text);
     }
 
     /// Puts text that was added before.
@@ -79,27 +79,30 @@ impl Level {
         self.rope(place).append(text);
     }
 
-    pub(super) const fn semicolon(&self) -> &'static str {
+    pub(super) const fn semicolon(&self) -> &'static [u8] {
         if self.formula.is_document() {
-            " ;\n    "
+            b" ;\n    "
         } else {
-            " ; "
+            b" ; "
         }
     }
 
     pub(super) fn begin(&mut self, place: Place) {
         if !self.formula.is_document() {
-            self.put(place, " ");
+            self.put(place, b" ");
         }
     }
 
     pub(super) fn end(&mut self, place: Place) {
-        let period = if self.formula.is_document() {
-            " .\n"
+        self.put(place, self.period());
+    }
+
+    pub(super) const fn period(&self) -> &'static [u8] {
+        if self.formula.is_document() {
+            b" .\n"
         } else {
-            " ."
-        };
-        self.put(place, period);
+            b" ."
+        }
     }
 
     /// Finds what `term` stands for, if it is written inline: text that waits,
@@ -122,8 +125,7 @@ impl Level {
             .find(|(_, fragment)| fragment.term.is(term));
         if let Some((index, _)) = waiting {
             let fragment = self.pending.remove(index);
-            operand.inline = Some(fragment.term);
-            operand.rope = Some(fragment.text);
+            operand.set_inline(Some(fragment.term), Some(fragment.text));
             return Ok(());
         }
         let used = self.open.iter().rev().find_map(|statement| {
@@ -132,13 +134,11 @@ impl Level {
                 .filter_map(|part| part.inline.as_ref())
                 .find(|inline| inline.is(term))
         });
-        operand.inline = used.cloned();
-        match term {
-            Term::Formula(id) if operand.inline.is_none() => {
-                Err(WriteError::UnavailableFormula(*id))
-            }
-            _ => Ok(()),
+        if let (Term::Formula(id), None) = (term, used) {
+            return Err(WriteError::UnavailableFormula(*id));
         }
+        operand.set_inline(used.cloned(), None);
+        Ok(())
     }
 
     /// An open statement to fill, number `index`.
@@ -186,9 +186,9 @@ impl Level {
     /// The formula as a term, once it is finished.
     pub(super) fn into_fragment(mut self) -> Fragment {
         let mut text = Rope::default();
-        text.push_str("{");
+        text.push(b"{");
         text.append(std::mem::take(&mut self.text));
-        text.push_str(" }");
+        text.push(b" }");
         Fragment::complete(Inline::Formula(self.formula), text)
     }
 }

@@ -4,6 +4,7 @@
 pub mod graph;
 pub mod make;
 pub mod manifest;
+pub mod random;
 pub mod shape;
 
 use std::{

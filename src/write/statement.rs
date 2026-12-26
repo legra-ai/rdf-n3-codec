@@ -4,12 +4,13 @@ use super::{
     WriteError,
     fragment::{Fragment, Inline, Links},
     level::{Level, Place},
+    part::{NameRef, Part},
     rope::Rope,
     spelling::{Role, Spelling},
 };
 use crate::{
     item::{Statement, StatementOrigin},
-    term::Term,
+    term::{FormulaId, Term},
     vocabulary::Vocabulary,
 };
 
@@ -17,36 +18,53 @@ use crate::{
 #[derive(Debug, Default)]
 pub(super) struct Operand {
     /// The spelling, of a term that has one.
-    pub(super) text: String,
-    /// Otherwise the term itself.
-    pub(super) inline: Option<Inline>,
-    /// Its text. Without it the term is a part of an open statement.
-    pub(super) rope: Option<Rope>,
+    text: Vec<u8>,
+    /// What the term is. Its name is there only for a part of a statement that
+    /// others may continue.
+    part: Part,
+    /// The text of an inline term. Without it the term is a part of an open
+    /// statement.
+    rope: Option<Rope>,
 }
 
 impl Operand {
     pub(super) fn clear(&mut self) {
         self.text.clear();
-        self.inline = None;
+        self.part.clear();
         self.rope = None;
     }
 
+    /// Makes this an inline term, with its text if no statement used it yet.
+    pub(super) fn set_inline(&mut self, inline: Option<Inline>, rope: Option<Rope>) {
+        self.part.inline = inline;
+        self.rope = rope;
+    }
+
+    /// Names the term, which is `term`.
+    fn identify(&mut self, term: &Term<'_>, formula: FormulaId) {
+        if !self.is_inline() {
+            let name = NameRef::of(term, formula);
+            self.part
+                .set(name.unwrap_or_else(|| NameRef::spelled(&self.text)));
+        }
+    }
+
     const fn is_inline(&self) -> bool {
-        self.inline.is_some()
+        self.part.inline.is_some()
     }
 
     /// Whether the term is written already, in an open statement.
     const fn is_used(&self) -> bool {
-        self.inline.is_some() && self.rope.is_none()
+        self.is_inline() && self.rope.is_none()
     }
 
     /// Whether this is the term that an open statement has as `part`.
-    fn continues(&self, part: &Self) -> bool {
-        self.rope.is_none() && self.inline == part.inline && self.text == part.text
+    fn continues(&self, part: &Part) -> bool {
+        self.rope.is_none() && self.part == *part
     }
 
     fn available(&self) -> Result<(), WriteError> {
-        match &self.inline {
+        match &self.part.inline {
             Some(Inline::Formula(id)) if self.rope.is_none() => {
                 Err(WriteError::UnavailableFormula(*id))
             }
@@ -62,16 +80,16 @@ impl Operand {
 #[derive(Debug, Default)]
 pub(super) struct Standing {
     /// The term it starts with.
-    pub(super) hub: Operand,
-    pub(super) predicate: Operand,
+    pub(super) hub: Part,
+    pub(super) predicate: Part,
     /// Whether `hub` is the object.
-    inverse: bool,
+    pub(super) inverse: bool,
     pub(super) text: Rope,
 }
 
 impl Standing {
-    const fn is_inline(&self) -> bool {
-        self.hub.is_inline() || self.predicate.is_inline()
+    pub(super) const fn is_inline(&self) -> bool {
+        self.hub.inline.is_some() || self.predicate.inline.is_some()
     }
 }
 
@@ -80,10 +98,26 @@ impl Standing {
 pub(super) struct Operands([Operand; 3]);
 
 impl Level {
-    pub(super) fn statement(
+    /// Writes any statement: a link of a list, and one with a term that stands
+    /// inline, or next to such a term.
+    #[cold]
+    pub(super) fn place(
         &mut self,
         statement: &Statement<'_>,
-        spelling: &Spelling,
+        spelling: &mut Spelling,
+        operands: &mut Operands,
+    ) -> Result<(), WriteError> {
+        if statement.origin == StatementOrigin::List {
+            self.link(statement, spelling, operands)
+        } else {
+            self.statement(statement, spelling, operands)
+        }
+    }
+
+    fn statement(
+        &mut self,
+        statement: &Statement<'_>,
+        spelling: &mut Spelling,
         Operands([subject, predicate, object]): &mut Operands,
     ) -> Result<(), WriteError> {
         self.resolve(&statement.subject, subject)?;
@@ -93,20 +127,22 @@ impl Level {
             || (statement.form.inverse && (object.is_inline() || predicate.is_inline()));
         let verb = if inverse { Role::Inverse } else { Role::Verb };
         for (term, role, operand) in [
-            (&statement.subject, Role::Node, &mut *subject),
+            (&statement.subject, Role::Subject, &mut *subject),
             (&statement.predicate, verb, &mut *predicate),
-            (&statement.object, Role::Node, &mut *object),
+            (&statement.object, Role::Object, &mut *object),
         ] {
             if !operand.is_inline() {
                 spelling.term(term, role, self.formula, &mut operand.text)?;
             }
         }
-        let (hub, other) = if inverse {
-            (object, subject)
+        let (hub_term, hub, other) = if inverse {
+            (&statement.object, object, subject)
         } else {
-            (subject, object)
+            (&statement.subject, subject, object)
         };
         other.available()?;
+        hub.identify(hub_term, self.formula);
+        predicate.identify(&statement.predicate, self.formula);
 
         let alone = statement.origin == StatementOrigin::Written && !statement.form.nested;
         let (index, new_hub, new_predicate) = match self.continued(hub, predicate) {
@@ -125,21 +161,21 @@ impl Level {
             hub.available()?;
             self.begin(Place::Open(index));
             self.put_operand(index, hub);
-            std::mem::swap(&mut self.open[index].hub, hub);
+            std::mem::swap(&mut self.open[index].hub, &mut hub.part);
         }
         if new_predicate {
             predicate.available()?;
             let place = Place::Open(index);
-            self.put(place, if new_hub { " " } else { self.semicolon() });
+            self.put(place, if new_hub { b" " } else { self.semicolon() });
             if inverse {
-                self.put(place, "is ");
+                self.put(place, b"is ");
             }
             self.put_operand(index, predicate);
-            self.put(place, if inverse { " of " } else { " " });
-            std::mem::swap(&mut self.open[index].predicate, predicate);
+            self.put(place, if inverse { b" of ".as_slice() } else { b" " });
+            std::mem::swap(&mut self.open[index].predicate, &mut predicate.part);
             self.open[index].inverse = inverse;
         } else {
-            self.put(Place::Open(index), " , ");
+            self.put(Place::Open(index), b" , ");
         }
         self.put_operand(index, other);
         // Nothing continues a path, so its terms need not be kept.
@@ -183,10 +219,10 @@ impl Level {
 
     /// A statement `node rdf:first member` or `node rdf:rest node`, which
     /// becomes a part of `( … )`.
-    pub(super) fn link(
+    fn link(
         &mut self,
         statement: &Statement<'_>,
-        spelling: &Spelling,
+        spelling: &mut Spelling,
         Operands([member, ..]): &mut Operands,
     ) -> Result<(), WriteError> {
         let (Term::BlankNode(node), Term::Iri(predicate)) =
@@ -205,7 +241,7 @@ impl Level {
             if !member.is_inline() {
                 spelling.term(
                     &statement.object,
-                    Role::Node,
+                    Role::Object,
                     self.formula,
                     &mut member.text,
                 )?;
@@ -234,14 +270,14 @@ impl Level {
         }
         let mut added = 0;
         if let Some(list) = self.pending.last_mut() {
-            let separator = if continues { " " } else { "( " };
+            let separator: &[u8] = if continues { b" " } else { b"( " };
             list.links = rest;
-            list.text.push_str(separator);
+            list.text.push(separator);
             added = separator.len();
             match member.rope.take() {
                 Some(rope) => list.text.append(rope),
                 None => {
-                    list.text.push_str(&member.text);
+                    list.text.push(&member.text);
                     added += member.text.len();
                 }
             }
@@ -258,7 +294,7 @@ impl Level {
         match next {
             Term::Iri(iri) if iri.as_str() == Vocabulary::Nil.as_str() => {
                 list.links = Links::Complete;
-                list.text.push_str(" )");
+                list.text.push(b" )");
                 self.count(2);
                 Ok(())
             }
