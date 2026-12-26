@@ -1,13 +1,17 @@
 //! How terms are spelled.
 
 use iri_namespace::{
-    Abbreviation, LocalGrammar, NameProduction, NameSyntax, PrefixLabel, PrefixMap, PrefixSyntax,
-    RedeclarationPolicy,
+    LocalGrammar, NameProduction, PrefixLabel, PrefixMap, PrefixSyntax, RedeclarationPolicy,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{DatatypeOrigin, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
 
-use super::WriteError;
+use super::{
+    WriteError,
+    names::{Names, Place},
+    quoted::Quoted,
+    text_eq::TextEq as _,
+};
 use crate::{
     item::Quantifier,
     options::WriteLimits,
@@ -20,31 +24,40 @@ use crate::{
 /// Where a term stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Role {
-    /// A subject, an object, or a member of a list.
-    Node,
+    Subject,
+    /// An object, or a member of a list.
+    Object,
     /// A predicate right after its subject, where symbols are allowed.
     Verb,
     /// A predicate between `is` and `of`.
     Inverse,
 }
 
+impl Role {
+    #[inline(always)]
+    const fn place(self) -> Place {
+        match self {
+            Self::Subject => Place::Subject,
+            Self::Object => Place::Object,
+            Self::Verb | Self::Inverse => Place::Predicate,
+        }
+    }
+}
+
 /// The names in force.
 #[derive(Debug)]
 pub(super) struct Spelling {
-    prefixes: PrefixMap,
+    names: Names,
     prefix_limit: usize,
     held_limit: usize,
     pub(super) quantifiers: Quantifiers,
 }
 
 impl Spelling {
-    /// N3 has the prefixed names of Turtle.
-    const SYNTAX: NameSyntax = NameSyntax::Turtle;
-
     pub(super) fn new(limits: WriteLimits, quantifiers: usize) -> Self {
         let held_limit = limits.held_bytes.get();
         Self {
-            prefixes: PrefixMap::new(RedeclarationPolicy::Replace),
+            names: Names::new(PrefixMap::new(RedeclarationPolicy::Replace)),
             prefix_limit: limits.prefixes,
             held_limit,
             quantifiers: Quantifiers::new(quantifiers, held_limit),
@@ -56,21 +69,25 @@ impl Spelling {
         &mut self,
         label: &PrefixLabel<T>,
         namespace: &Iri<String>,
-        text: &mut String,
+        text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         let invalid = || WriteError::Prefix(label.as_str().into());
-        if !Self::SYNTAX.accepts_prefix(label) {
+        if !Names::SYNTAX.accepts_prefix(label) {
             return Err(invalid());
         }
-        if self.prefixes.len() >= self.prefix_limit && self.prefixes.get(label.as_str()).is_none() {
+        let prefixes = self.names.prefixes();
+        if prefixes.len() >= self.prefix_limit && prefixes.get(label.as_str()).is_none() {
             return Err(WriteError::PrefixLimit {
                 limit: self.prefix_limit,
             });
         }
-        self.prefixes
+        self.names
+            .prefixes_mut()
             .declare(label.to_owned_label(), namespace.clone())
             .map_err(|_| invalid())?;
-        text.push_str(&PrefixSyntax::Turtle.format_declaration(label.as_str(), namespace.as_str()));
+        let declaration =
+            PrefixSyntax::Turtle.format_declaration(label.as_str(), namespace.as_str());
+        text.extend_from_slice(declaration.as_bytes());
         Ok(())
     }
 
@@ -78,71 +95,77 @@ impl Spelling {
     pub(super) fn declare_variable(
         &mut self,
         quantifier: &Quantifier<'_>,
-        text: &mut String,
+        text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         let variable = quantifier.variable;
         let (name, kind) = (variable.name(), variable.kind());
-        text.push_str(match kind {
-            VariableKind::Universal => "@forAll ",
-            VariableKind::Existential => "@forSome ",
+        text.extend_from_slice(match kind {
+            VariableKind::Universal => b"@forAll ",
+            VariableKind::Existential => b"@forSome ",
             VariableKind::Quick => return Err(WriteError::UndeclaredVariable(name.into())),
         });
         if Iri::parse(name).is_err() {
             return Err(WriteError::VariableName(name.into()));
         }
         self.quantifiers.declare(name, kind, variable.scope())?;
-        self.iri(name, text);
+        self.names.write(name, Place::Object, text);
         Ok(())
     }
 
     /// Appends `term`, which stands in `formula`. A formula has no spelling.
-    pub(super) fn term(
-        &self,
+    ///
+    /// This is for the statements that most documents have.
+    #[inline(always)]
+    pub(super) fn plain_term(
+        &mut self,
         term: &Term<'_>,
         role: Role,
         formula: FormulaId,
-        text: &mut String,
+        text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         match term {
-            Term::Iri(iri) => self.named(*iri, role, text),
+            Term::Iri(iri) => self.iri(*iri, role, text),
             Term::BlankNode(node) => Self::blank_node(*node, formula, text),
             Term::Literal(literal) => self.literal(*literal, text),
-            Term::Variable(variable) => self.variable(*variable, text),
+            Term::Variable(variable) => self.variable(*variable, role, text),
             Term::Formula(formula) => Err(WriteError::UnavailableFormula(*formula)),
         }
     }
 
-    fn named(&self, iri: IriView<'_>, role: Role, text: &mut String) -> Result<(), WriteError> {
+    /// The same for all others.
+    #[inline(never)]
+    pub(super) fn term(
+        &mut self,
+        term: &Term<'_>,
+        role: Role,
+        formula: FormulaId,
+        text: &mut Vec<u8>,
+    ) -> Result<(), WriteError> {
+        self.plain_term(term, role, formula, text)
+    }
+
+    #[inline(always)]
+    fn iri(&mut self, iri: IriView<'_>, role: Role, text: &mut Vec<u8>) -> Result<(), WriteError> {
         let iri = iri.as_str();
         if self.quantifiers.get(iri).is_some() {
             return Err(WriteError::QuantifiedIri(iri.into()));
         }
-        let symbol = match role {
-            Role::Node if iri == Vocabulary::Nil.as_str() => Some("()"),
-            Role::Verb => [
-                (Vocabulary::Type, "a"),
-                (Vocabulary::SameAs, "="),
-                (Vocabulary::Implies, "=>"),
-            ]
-            .into_iter()
-            .find_map(|(verb, symbol)| (iri == verb.as_str()).then_some(symbol)),
-            Role::Node | Role::Inverse => None,
-        };
-        match symbol {
-            Some(symbol) => text.push_str(symbol),
-            None => self.iri(iri, text),
+        match Self::symbol(iri, role) {
+            Some(symbol) => text.extend_from_slice(symbol),
+            None => self.names.write(iri, role.place(), text),
         }
         Ok(())
     }
 
-    /// Appends a prefixed name if there is one, and `<…>` otherwise.
-    fn iri(&self, iri: &str, text: &mut String) {
-        if let Abbreviation::Prefixed { prefix, local } =
-            self.prefixes.abbreviate_str(iri, Self::SYNTAX)
-        {
-            text.extend([prefix.as_str(), ":", local.as_str()]);
-        } else {
-            text.extend(["<", iri, ">"]);
+    /// The symbol that stands for `iri` in this place.
+    #[inline(always)]
+    fn symbol(iri: &str, role: Role) -> Option<&'static [u8]> {
+        match role {
+            Role::Subject | Role::Object => iri.text_eq(Vocabulary::Nil.as_str()).then_some(b"()"),
+            Role::Verb if iri.text_eq(Vocabulary::Type.as_str()) => Some(b"a"),
+            Role::Verb if iri.text_eq(Vocabulary::SameAs.as_str()) => Some(b"="),
+            Role::Verb if iri.text_eq(Vocabulary::Implies.as_str()) => Some(b"=>"),
+            Role::Verb | Role::Inverse => None,
         }
     }
 
@@ -152,7 +175,7 @@ impl Spelling {
     fn blank_node(
         node: BlankNodeView<'_>,
         formula: FormulaId,
-        text: &mut String,
+        text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         let label = node.label();
         if node.formula() != formula {
@@ -162,12 +185,13 @@ impl Spelling {
         }
         let digits =
             |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-        text.push_str("_:");
+        text.extend_from_slice(b"_:");
         if let Some(number) = label.strip_prefix(BlankNodeView::ANONYMOUS) {
             if !digits(number) {
                 return Err(WriteError::BlankNodeLabel(label.into()));
             }
-            text.extend(["a", number]);
+            text.push(b'a');
+            text.extend_from_slice(number.as_bytes());
             return Ok(());
         }
         let scan = NameProduction::PnLocalSparql10.scan(label.as_bytes());
@@ -175,18 +199,24 @@ impl Spelling {
             return Err(WriteError::BlankNodeLabel(label.into()));
         }
         if label.starts_with('a') && digits(label.trim_start_matches('a')) {
-            text.push('a');
+            text.push(b'a');
         }
-        text.push_str(label);
+        text.extend_from_slice(label.as_bytes());
         Ok(())
     }
 
-    fn variable(&self, variable: VariableView<'_>, text: &mut String) -> Result<(), WriteError> {
+    fn variable(
+        &mut self,
+        variable: VariableView<'_>,
+        role: Role,
+        text: &mut Vec<u8>,
+    ) -> Result<(), WriteError> {
         let name = variable.name();
         if variable.kind() == VariableKind::Quick {
             return match LocalGrammar::PnLocal.escape(name) {
                 Ok(local) if !name.is_empty() && variable.scope().is_document() => {
-                    text.extend(["?", local.as_str()]);
+                    text.push(b'?');
+                    text.extend_from_slice(local.as_str().as_bytes());
                     Ok(())
                 }
                 _ => Err(WriteError::VariableName(name.into())),
@@ -195,13 +225,14 @@ impl Spelling {
         if self.quantifiers.get(name) != Some((variable.kind(), variable.scope())) {
             return Err(WriteError::UndeclaredVariable(name.into()));
         }
-        self.iri(name, text);
+        self.names.write(name, role.place(), text);
         Ok(())
     }
 
     /// Appends a number or Boolean without quotes if its datatype is implied
     /// and the lexical form implies it.
-    fn literal(&self, literal: LiteralView<'_>, text: &mut String) -> Result<(), WriteError> {
+    #[inline(always)]
+    fn literal(&mut self, literal: LiteralView<'_>, text: &mut Vec<u8>) -> Result<(), WriteError> {
         let (lexical, datatype) = (literal.lexical(), literal.datatype().as_str());
         if lexical.len() > self.held_limit {
             return Err(WriteError::HeldTextLimit {
@@ -209,22 +240,27 @@ impl Spelling {
             });
         }
         if let Some(language) = literal.language() {
-            Self::quoted(lexical, text);
-            text.extend(["@", language.as_str()]);
+            Quoted(lexical).write(text);
+            text.push(b'@');
+            text.extend_from_slice(language.as_str().as_bytes());
             return Ok(());
-        }
-        if [RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&datatype) {
-            return Err(WriteError::MissingLanguage);
         }
         let implied = literal.datatype_origin() == DatatypeOrigin::Implied;
-        if implied && Self::implies(lexical).is_some_and(|implied| implied.as_str() == datatype) {
-            text.push_str(lexical);
-            return Ok(());
+        let string = datatype.text_eq(Vocabulary::String.as_str());
+        if !string {
+            if datatype.text_eq(RDF_LANG_STRING) || datatype.text_eq(RDF_DIR_LANG_STRING) {
+                return Err(WriteError::MissingLanguage);
+            }
+            if implied && Self::implies(lexical).is_some_and(|implied| implied.as_str() == datatype)
+            {
+                text.extend_from_slice(lexical.as_bytes());
+                return Ok(());
+            }
         }
-        Self::quoted(lexical, text);
-        if !implied || datatype != Vocabulary::String.as_str() {
-            text.push_str("^^");
-            self.iri(datatype, text);
+        Quoted(lexical).write(text);
+        if !(implied && string) {
+            text.extend_from_slice(b"^^");
+            self.names.write(datatype, Place::Datatype, text);
         }
         Ok(())
     }
@@ -235,32 +271,5 @@ impl Spelling {
             "true" | "false" => Some(Vocabulary::Boolean),
             _ => NumberToken::datatype(lexical),
         }
-    }
-
-    fn quoted(lexical: &str, text: &mut String) {
-        text.push('"');
-        let mut rest = lexical;
-        while let Some((at, escape)) = rest
-            .bytes()
-            .enumerate()
-            .find_map(|(at, byte)| Some((at, Self::escape(byte)?)))
-        {
-            text.extend([&rest[..at], escape]);
-            rest = &rest[at + 1..];
-        }
-        text.extend([rest, "\""]);
-    }
-
-    const fn escape(byte: u8) -> Option<&'static str> {
-        Some(match byte {
-            b'"' => "\\\"",
-            b'\\' => "\\\\",
-            b'\n' => "\\n",
-            b'\r' => "\\r",
-            b'\t' => "\\t",
-            0x08 => "\\b",
-            0x0c => "\\f",
-            _ => return None,
-        })
     }
 }

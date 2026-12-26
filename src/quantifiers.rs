@@ -46,10 +46,15 @@ impl Quantifiers {
         self.limit = limit;
     }
 
+    #[inline(always)]
     pub(crate) fn get(&self, name: &str) -> Option<(VariableKind, FormulaId)> {
         if self.declared.is_empty() {
             return None;
         }
+        self.find(name)
+    }
+
+    fn find(&self, name: &str) -> Option<(VariableKind, FormulaId)> {
         let declared = &self.declared[*self.latest.get(name)?];
         Some((declared.kind, declared.scope))
     }

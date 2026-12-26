@@ -194,6 +194,14 @@ Statements that arrive while one with a formula or list as its subject is open, 
 those of `[ … ]` in its object, are written after it. A formula or list that no
 statement uses is written as `{ … } .`, which N3 allows.
 
+### Plain statements
+
+Most statements have no formula or list, and stand next to none. Their text goes right to
+its place: the document's output, or the text of the open formula. The writer keeps the
+subject and predicate of the last statement, and compares them with the next before it
+spells them, so what repeats is not spelled again. For prefixed names it remembers the
+last few namespaces, and the last few IRIs that have no prefix.
+
 ### Names
 
 - Blank nodes keep their labels. Those without one get `a` and a number, and a label of
@@ -201,7 +209,8 @@ statement uses is written as `{ … } .`, which N3 allows.
   paths are written as statements about such a node.
 - IRIs become prefixed names with the prefixes given to `write_prefix`. The rules are
   those of Turtle, from [iri-namespace](https://crates.io/crates/iri-namespace). There is
-  no base: all other IRIs are written in full.
+  no base: all other IRIs are written in full. Declarations are spelled `@prefix … .`,
+  as RDFLib 7.6.0 does not read `PREFIX` in N3.
 - `rdf:type`, `owl:sameAs` and `log:implies` become `a`, `=` and `=>`. `log:impliedBy` is
   written as an IRI, because tools disagree about `<=`.
 - A variable of `@forAll` or `@forSome` needs its declaration, in an `Item::Quantifier`.

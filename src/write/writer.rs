@@ -11,7 +11,7 @@ use super::{
     statement::Operands,
 };
 use crate::{
-    item::{Item, Quantifier, StatementOrigin},
+    item::{Item, Quantifier},
     options::{ReadOptions, WriteLimits},
     term::FormulaId,
 };
@@ -28,10 +28,10 @@ use crate::{
 ///   Statements that follow one another may share it as their subject. One that
 ///   no statement uses becomes a statement of its own, `{ … } .`.
 /// - A list is written as `( … )` if its statements have
-///   [`StatementOrigin::List`]: `rdf:first` and `rdf:rest` of each node in
-///   turn, with a nested list before the member that it is. This promises that
-///   its nodes are used like a formula. Other statements with `rdf:first` and
-///   `rdf:rest` are written like any other.
+///   [`StatementOrigin::List`](crate::StatementOrigin::List): `rdf:first` and
+///   `rdf:rest` of each node in turn, with a nested list before the member that
+///   it is. This promises that its nodes are used like a formula. Other
+///   statements with `rdf:first` and `rdf:rest` are written like any other.
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -91,7 +91,7 @@ pub struct N3Writer<W> {
     levels: Vec<Level>,
     last_formula: FormulaId,
     operands: Operands,
-    scratch: String,
+    scratch: Vec<u8>,
     held: usize,
     held_limit: usize,
     nesting: usize,
@@ -110,7 +110,7 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
             levels: vec![Level::new(FormulaId::DOCUMENT)],
             last_formula: FormulaId::DOCUMENT,
             operands: Operands::default(),
-            scratch: String::new(),
+            scratch: Vec::new(),
             held: 0,
             held_limit: limits.held_bytes.get(),
             nesting: Self::DEFAULT_NESTING_LIMIT,
@@ -155,7 +155,7 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
         self.scratch.clear();
         self.spelling
             .declare_prefix(label, namespace, &mut self.scratch)?;
-        self.scratch.push('\n');
+        self.scratch.push(b'\n');
         document.put(Place::Open(0), &self.scratch);
         self.emit().await
     }
@@ -217,10 +217,9 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
             Item::Quantifier(quantifier) => self.quantifier(quantifier),
             Item::Statement(statement) => {
                 let level = Self::level(&mut self.levels, statement.formula)?;
-                if statement.origin == StatementOrigin::List {
-                    level.link(statement, &self.spelling, &mut self.operands)
-                } else {
-                    level.statement(statement, &self.spelling, &mut self.operands)
+                match level.plain(statement) {
+                    Some(plain) => level.write_plain(&plain, &mut self.spelling),
+                    None => level.place(statement, &mut self.spelling, &mut self.operands),
                 }
             }
         }
@@ -283,10 +282,7 @@ impl<W: AsyncWrite + Unpin> N3Writer<W> {
         }
         if let Some(document) = self.levels.first_mut() {
             for piece in document.text.pieces() {
-                self.sink
-                    .write_all(piece.as_bytes())
-                    .await
-                    .map_err(WriteError::Io)?;
+                self.sink.write_all(piece).await.map_err(WriteError::Io)?;
                 self.held -= piece.len();
             }
             document.text.clear();

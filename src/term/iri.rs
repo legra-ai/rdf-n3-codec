@@ -7,17 +7,20 @@ use std::{
 
 use iri_rfc3987::Iri;
 
-/// A borrowed absolute IRI: valid, as only an [`Iri`] makes one.
+/// A borrowed absolute IRI that is known to be valid.
 ///
-/// Two are equal if their texts are.
+/// It is free to obtain from an [`Iri`], which is validated already.
+/// [`Self::new_unchecked`] is the only way around validation. Two are equal if
+/// their texts are.
 #[derive(Clone, Copy, Debug)]
 pub struct IriView<'a>(Source<'a>);
 
-/// The parsed IRI: owning it need not parse it again.
+/// The parsed IRI if there is one: owning it need not parse it again.
 #[derive(Clone, Copy, Debug)]
 enum Source<'a> {
     Owned(&'a Iri<String>),
     Borrowed(&'a Iri<&'a str>),
+    Text(&'a str),
 }
 
 impl<'a> IriView<'a> {
@@ -29,6 +32,16 @@ impl<'a> IriView<'a> {
         Self(Source::Borrowed(iri))
     }
 
+    /// Take `text` as an IRI without validating it.
+    ///
+    /// For text that another component has validated already. The writer
+    /// copies it as it is: a `>` or a line break in it corrupts the output,
+    /// and an otherwise invalid IRI makes a document that readers refuse.
+    #[must_use]
+    pub const fn new_unchecked(text: &'a str) -> Self {
+        Self(Source::Text(text))
+    }
+
     /// The IRI's text.
     #[inline]
     #[must_use]
@@ -36,16 +49,23 @@ impl<'a> IriView<'a> {
         match self.0 {
             Source::Owned(iri) => iri.as_str(),
             Source::Borrowed(iri) => iri.as_str(),
+            Source::Text(text) => text,
         }
     }
 
     /// An owned copy.
+    ///
+    /// # Panics
+    ///
+    /// If [`Self::new_unchecked`] made this from text that is not an absolute
+    /// IRI: the copy is parsed then.
     #[inline]
     #[must_use]
     pub fn to_iri(self) -> Iri<String> {
         match self.0 {
             Source::Owned(iri) => iri.clone(),
             Source::Borrowed(iri) => iri.to_owned(),
+            Source::Text(text) => Iri::<String>::known(text),
         }
     }
 }

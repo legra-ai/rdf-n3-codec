@@ -117,6 +117,24 @@ A slow sink slows the caller. Only text that waits for its place is held, up to
 `held_bytes`: open formulas, and formulas and lists that no statement has used yet.
 What N3 cannot say, such as a second use of a formula, is a typed error.
 
+A program that has checked its IRIs already, or that made them itself, need not parse
+them for the writer: `IriView::new_unchecked` takes their text as it is.
+
+### Speed
+
+Statements without formulas and lists are written right to their place, and the prefixes
+of recent IRIs are remembered. Processor instructions for each of 2.6 million plain
+statements, written to memory (macOS on Apple silicon; terms were made before):
+
+| Writer | 7 prefixes | No prefixes |
+| --- | --- | --- |
+| `N3Writer` | 1,374 | 921 |
+| `N3Writer` 0.0.2 | 3,639 | 2,218 |
+| `TurtleWriter` of rdf-turtle-codec 0.0.41 | 1,353 | 864 |
+| `TurtleSerializer` of oxttl 0.2.6 | 3,024 | 1,959 |
+
+The writer itself held 3 KiB at most.
+
 ## Test suites
 
 CI runs the suites of the N3 Community Group at a pinned commit:
