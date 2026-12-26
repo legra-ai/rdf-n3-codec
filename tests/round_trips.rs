@@ -108,7 +108,7 @@ const SUITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite");
 #[tokio::test]
 async fn n3_parser_suite() {
     let suite = manifest(SUITE, "N3Tests", "manifest-parser.ttl");
-    assert_eq!(check_all(suite).await, (230, 208));
+    assert_eq!(check_all(suite).await, (230, 209));
 }
 
 #[tokio::test]

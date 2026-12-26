@@ -132,5 +132,5 @@ that does not pass, with its reason. Every document of the parser and Turtle sui
 also read byte by byte, and the shorter ones cut in two at every place, with the same
 result.
 
-Every document of the three suites that the reader accepts, 1,410 in all, is also written
+Every document of the three suites that the reader accepts, 1,411 in all, is also written
 and read again, with and without its prefixes, and says the same.
