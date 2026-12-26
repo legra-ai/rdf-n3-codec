@@ -12,8 +12,6 @@ use support::{
     shape::Shape,
 };
 
-const NESTING: usize = 1_000;
-
 struct Copied {
     text: String,
     shape: Vec<u64>,
@@ -23,13 +21,13 @@ struct Copied {
 /// Reads and writes `text`. `None` if it is no N3.
 async fn copy(text: &[u8], base: Option<&str>, prefixes: &[(&str, &str)]) -> Option<Copied> {
     let reader = || {
-        let reader = N3Reader::new(text, LIMITS).with_nesting_limit(NESTING);
+        let reader = N3Reader::new(text, LIMITS);
         match base {
             Some(base) => reader.with_base(iri(base)),
             None => reader,
         }
     };
-    let mut writer = N3Writer::new(Vec::new(), WRITE_LIMITS).with_nesting_limit(NESTING);
+    let mut writer = N3Writer::new(Vec::new(), WRITE_LIMITS);
     for (label, namespace) in prefixes {
         let label = PrefixLabel::try_new(*label).unwrap();
         writer.write_prefix(&label, &iri(namespace)).await.unwrap();
@@ -88,6 +86,7 @@ async fn check(test: &Test) -> usize {
     1
 }
 
+/// The number of documents, and of those that are N3 and so were written.
 async fn check_all(manifest: Manifest) -> (usize, usize) {
     let mut written = 0;
     for test in &manifest.tests {
@@ -109,13 +108,13 @@ const SUITE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite");
 #[tokio::test]
 async fn n3_parser_suite() {
     let suite = manifest(SUITE, "N3Tests", "manifest-parser.ttl");
-    assert_eq!(check_all(suite).await, (230, 0));
+    assert_eq!(check_all(suite).await, (230, 208));
 }
 
 #[tokio::test]
 async fn turtle_suite() {
     let suite = manifest(SUITE, "TurtleTests", "manifest.ttl");
-    assert_eq!(check_all(suite).await, (297, 0));
+    assert_eq!(check_all(suite).await, (297, 241));
 }
 
 /// Needs the Community Group's `tests` directory in `N3_TESTS`.
@@ -124,5 +123,5 @@ async fn turtle_suite() {
 async fn n3_extended_suite() {
     let directory = std::env::var("N3_TESTS").unwrap();
     let suite = manifest(&directory, "N3Tests", "manifest-extended.ttl");
-    assert_eq!(check_all(suite).await, (978, 0));
+    assert_eq!(check_all(suite).await, (978, 961));
 }

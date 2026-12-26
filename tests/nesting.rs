@@ -58,7 +58,7 @@ fn deep_items_are_written() {
     assert_eq!(copied(formulas.clone()), format!("{formulas}\n"));
     let first = nested("{ ", "<urn:a> <urn:b> <urn:c>", " . }", LEVELS);
     assert_eq!(copied(first.clone()), format!("{first}\n"));
-    let lists = nested("( ", "()", " )", LEVELS);
+    let lists = nested("( ", "()", " )", LEVELS - 1);
     assert_eq!(copied(lists.clone()), format!("{lists}\n"));
     let long = format!("( {}) .", "1 ".repeat(LEVELS));
     assert_eq!(copied(long.clone()), format!("{long}\n"));

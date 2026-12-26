@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "each test binary uses a part")]
 
 pub mod graph;
+pub mod make;
 pub mod manifest;
 pub mod shape;
 

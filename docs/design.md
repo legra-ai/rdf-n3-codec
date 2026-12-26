@@ -161,5 +161,49 @@ RDFLib refuses a formula as a predicate; the reader returns it.
 
 ## Writer
 
-The writer is a later step. It takes the same items in the same order, so a reader can
-feed it directly.
+`N3Writer` takes the same items in the same order, so a reader can feed it directly. A
+caller can also make the items: the views have public constructors, and `Statement::new`
+makes a statement.
+
+### Formulas and lists
+
+The contents of a formula arrive before the statement that uses it, but N3 writes them
+inside that statement. So the text of a formula waits until its use. The same holds for
+a list, which is written as `( … )` if its links have the origin `List`. `held_bytes`
+limits all text that waits, and exceeding it is an error. A formula that is put into
+another is not copied, so deep nesting costs no extra time.
+
+N3 cannot refer to a formula or a list a second time. Statements that share one
+follow one another and are written as one: `{ … } :p :a , :b ; :q :c .` Any other second use
+of a formula is `UnavailableFormula`.
+
+For this, `Statement::form` keeps two facts that say nothing about the meaning:
+
+- `inverse`: the document writes the object first (`{ … } is :p of :a , :b`).
+- `nested`: the statement stands in a property list, so the one around it goes on.
+
+Statements that arrive while one with a formula or list as its subject is open, such as
+those of `[ … ]` in its object, are written after it. A formula or list that no
+statement uses is written as `{ … } .`, which N3 allows.
+
+### Names
+
+- Blank nodes keep their labels. Those without one get `a` and a number, and a label of
+  the document with that form gets another `a`: no two nodes become one. `[ … ]` and
+  paths are written as statements about such a node.
+- IRIs become prefixed names with the prefixes given to `write_prefix`. The rules are
+  those of Turtle, from [iri-namespace](https://crates.io/crates/iri-namespace). There is
+  no base: all other IRIs are written in full.
+- `rdf:type`, `owl:sameAs` and `log:implies` become `a`, `=` and `=>`. `log:impliedBy` is
+  written as an IRI, because tools disagree about `<=`.
+- A variable of `@forAll` or `@forSome` needs its declaration, in an `Item::Quantifier`.
+  An IRI that such a declaration makes a variable cannot be written as an IRI, which is
+  an error.
+- A number or Boolean is written without quotes if its datatype was implied and its
+  lexical form implies it. All others keep their quotes and datatype.
+
+### Back-pressure
+
+A call returns once the sink has accepted the text that is ready. The last statement
+stays open for the next item. A call that is dropped before it returns stops the writer,
+as part of its text may be written.
