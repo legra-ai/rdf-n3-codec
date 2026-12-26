@@ -31,6 +31,15 @@ pub(super) enum Members {
     Many,
 }
 
+/// What the statements of a property list are about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Subject {
+    /// A new blank node.
+    Blank,
+    /// The IRI after `id`.
+    Iri,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Structure {
     /// A formula, and the one around it.
@@ -39,7 +48,7 @@ pub(super) enum Structure {
     },
     /// The document.
     Document,
-    PropertyList,
+    PropertyList(Subject),
     List(Members),
 }
 

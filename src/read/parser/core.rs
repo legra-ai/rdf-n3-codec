@@ -142,7 +142,7 @@ impl Parser {
     }
 
     /// The token's bytes as text.
-    pub(super) fn text(bytes: &[u8]) -> Result<&str, ReadError> {
+    pub(in crate::read) fn text(bytes: &[u8]) -> Result<&str, ReadError> {
         std::str::from_utf8(bytes).map_err(|_| ReadError::Syntax("UTF-8"))
     }
 }

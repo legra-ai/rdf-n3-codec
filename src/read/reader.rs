@@ -6,30 +6,18 @@ use iri_namespace::PrefixMap;
 use iri_rfc3987::Iri;
 use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
 use rdf_structural_model::DocumentPosition;
-use tokio::io::{AsyncRead, AsyncReadExt as _};
+use tokio::io::AsyncRead;
 
 use super::{
     comments::{Comment, Comments},
-    parser::{Emit, Parser, Progress},
-    window::Window,
+    parser::Parser,
+    source::{Phase, Source},
 };
 use crate::{
     ReadError,
     item::Item,
     options::{Dialect, ImpliedBy, ReadLimits, ReadOptions},
 };
-
-/// How far reading has come.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Phase {
-    /// Nothing is read.
-    Ready,
-    Reading,
-    /// The document is complete.
-    Complete,
-    /// Reading failed.
-    Failed,
-}
 
 /// Reads an N3 document item by item from an [`AsyncRead`].
 ///
@@ -61,19 +49,15 @@ enum Phase {
 /// # }
 /// ```
 pub struct N3Reader<R> {
-    input: R,
-    window: Window,
-    parser: Parser,
-    phase: Phase,
-    error_position: Option<DocumentPosition>,
+    source: Source<R>,
 }
 
 impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// The default size of the input buffer. It grows only to hold a token
     /// that does not fit.
-    pub const DEFAULT_MEMORY_BUDGET: MemoryBudget = MemoryBudget::new(Window::DEFAULT_BYTES);
+    pub const DEFAULT_MEMORY_BUDGET: MemoryBudget = Source::<R>::DEFAULT_MEMORY_BUDGET;
     /// The least input buffer.
-    pub const MINIMUM_MEMORY_BUDGET: MemoryBudget = MemoryBudget::new(Window::MINIMUM_BYTES);
+    pub const MINIMUM_MEMORY_BUDGET: MemoryBudget = Source::<R>::MINIMUM_MEMORY_BUDGET;
     /// How deep formulas, lists and property lists may nest by default.
     pub const DEFAULT_NESTING_LIMIT: usize = ReadOptions::NESTING;
     /// How many names of `@forAll` and `@forSome` may be in scope by default.
@@ -82,32 +66,28 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// A reader of the document that `input` delivers.
     pub fn new(input: R, limits: ReadLimits) -> Self {
         Self {
-            input,
-            window: Window::new(limits.token_bytes.get()),
-            parser: Parser::new(ReadOptions::new(limits)),
-            phase: Phase::Ready,
-            error_position: None,
+            source: Source::new(input, limits),
         }
     }
 
     /// Resolves relative IRIs against `base` until the document sets its own.
     #[must_use]
     pub fn with_base(mut self, base: Iri<String>) -> Self {
-        self.parser.names_mut().set_base(base);
+        self.source.parser.names_mut().set_base(base);
         self
     }
 
     /// Accepts or refuses the syntax that the current grammar dropped.
     #[must_use]
     pub const fn with_dialect(mut self, dialect: Dialect) -> Self {
-        self.parser.options_mut().dialect = dialect;
+        self.source.parser.options_mut().dialect = dialect;
         self
     }
 
     /// Chooses what `<=` states.
     #[must_use]
     pub const fn with_implied_by(mut self, implied_by: ImpliedBy) -> Self {
-        self.parser.options_mut().implied_by = implied_by;
+        self.source.parser.options_mut().implied_by = implied_by;
         self
     }
 
@@ -117,7 +97,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// name is an error, as for any other prefix.
     #[must_use]
     pub const fn with_implied_default_prefix(mut self, implied: bool) -> Self {
-        self.parser.options_mut().implied_default_prefix = implied;
+        self.source.parser.options_mut().implied_default_prefix = implied;
         self
     }
 
@@ -125,14 +105,14 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// heap memory, never stack.
     #[must_use]
     pub const fn with_nesting_limit(mut self, levels: usize) -> Self {
-        self.parser.options_mut().nesting = levels;
+        self.source.parser.options_mut().nesting = levels;
         self
     }
 
     /// How many names of `@forAll` and `@forSome` may be in scope at once.
     #[must_use]
     pub const fn with_quantifier_limit(mut self, names: usize) -> Self {
-        self.parser.options_mut().quantifiers = names;
+        self.source.parser.options_mut().quantifiers = names;
         self
     }
 
@@ -141,7 +121,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// it before the first pull; later it has no effect.
     #[must_use]
     pub const fn with_item_positions(mut self) -> Self {
-        self.parser.options_mut().positions = true;
+        self.source.parser.options_mut().positions = true;
         self
     }
 
@@ -151,7 +131,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// first pull.
     #[must_use]
     pub fn with_comments(mut self, limit: NonZeroUsize) -> Self {
-        self.window.keep_comments(Comments::new(limit));
+        self.source.window.keep_comments(Comments::new(limit));
         self
     }
 
@@ -162,10 +142,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     ///
     /// The budget is below [`Self::MINIMUM_MEMORY_BUDGET`].
     pub fn with_memory_budget(mut self, budget: MemoryBudget) -> Result<Self, MemoryBudgetError> {
-        let budget = budget.at_least(Self::MINIMUM_MEMORY_BUDGET)?;
-        if self.phase == Phase::Ready {
-            self.window.resize(budget.bytes());
-        }
+        self.source.set_memory_budget(budget)?;
         Ok(self)
     }
 
@@ -180,45 +157,10 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// [`Self::error_position`] says where. Every later pull then fails with
     /// [`ReadError::Stopped`].
     pub async fn lend_item(&mut self) -> Result<Option<Item<'_>>, ReadError> {
-        match self.advance().await {
-            Ok(Some(emit)) => Ok(self.parser.lend(emit)),
+        match self.source.pull(Parser::run).await {
+            Ok(Some(emit)) => Ok(self.source.parser.lend(emit)),
             Ok(None) => Ok(None),
-            Err(error) => {
-                if self.phase != Phase::Failed {
-                    self.phase = Phase::Failed;
-                    self.error_position = Some(self.window.position());
-                }
-                Err(error)
-            }
-        }
-    }
-
-    async fn advance(&mut self) -> Result<Option<Emit>, ReadError> {
-        match self.phase {
-            Phase::Complete => return Ok(None),
-            Phase::Failed => return Err(ReadError::Stopped),
-            Phase::Ready => {
-                self.parser.begin()?;
-                self.phase = Phase::Reading;
-            }
-            Phase::Reading => {}
-        }
-        loop {
-            match self.parser.run(&mut self.window)? {
-                Progress::Item(emit) => return Ok(Some(emit)),
-                Progress::Input => {
-                    let count = self
-                        .input
-                        .read(self.window.room())
-                        .await
-                        .map_err(ReadError::Io)?;
-                    self.window.filled(count);
-                }
-                Progress::End => {
-                    self.phase = Phase::Complete;
-                    return Ok(None);
-                }
-            }
+            Err(error) => Err(error),
         }
     }
 
@@ -227,7 +169,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// formula declares them.
     #[must_use]
     pub const fn prefixes(&self) -> &PrefixMap {
-        self.parser.names().prefixes()
+        self.source.parser.names().prefixes()
     }
 
     /// Takes the comments that were read since the last call, in the order of
@@ -259,7 +201,8 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// # }
     /// ```
     pub fn take_comments(&mut self) -> Vec<Comment> {
-        self.window
+        self.source
+            .window
             .comments_mut()
             .map(Comments::take)
             .unwrap_or_default()
@@ -279,8 +222,8 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// which there is [`Self::error_position`].
     #[must_use]
     pub fn item_position(&self) -> Option<DocumentPosition> {
-        match self.phase {
-            Phase::Reading => self.parser.item_position(),
+        match self.source.phase {
+            Phase::Reading => self.source.parser.item_position(),
             Phase::Ready | Phase::Complete | Phase::Failed => None,
         }
     }
@@ -289,11 +232,11 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// the place in a comment.
     #[must_use]
     pub const fn error_position(&self) -> Option<DocumentPosition> {
-        self.error_position
+        self.source.error_position
     }
 
     /// Gives the input back. Bytes that the reader has buffered are lost.
     pub fn into_input(self) -> R {
-        self.input
+        self.source.input
     }
 }

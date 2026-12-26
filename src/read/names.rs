@@ -92,16 +92,9 @@ impl Names {
         self.check(iri)
     }
 
-    /// The IRI for `prefix:local`, a name that the scanner accepted, in
-    /// `buffer`.
-    pub(super) fn expand(
-        &self,
-        prefix: &str,
-        local: &str,
-        buffer: String,
-    ) -> Result<Iri<String>, ReadError> {
-        let Some(namespace) = self
-            .prefixes
+    /// What `prefix` stands for here.
+    pub(super) fn namespace(&self, prefix: &str) -> Option<Iri<&str>> {
+        self.prefixes
             .get(prefix)
             .and_then(|binding| binding.namespace().as_iri())
             .or_else(|| {
@@ -110,7 +103,17 @@ impl Names {
                     .filter(|_| prefix.is_empty())
                     .map(Iri::borrow)
             })
-        else {
+    }
+
+    /// The IRI for `prefix:local`, a name that the scanner accepted, in
+    /// `buffer`.
+    pub(super) fn expand(
+        &self,
+        prefix: &str,
+        local: &str,
+        buffer: String,
+    ) -> Result<Iri<String>, ReadError> {
+        let Some(namespace) = self.namespace(prefix) else {
             return Err(ExpansionError::UnknownPrefix {
                 prefix: prefix.to_owned(),
             }

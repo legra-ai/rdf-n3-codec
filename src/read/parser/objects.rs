@@ -32,7 +32,7 @@ impl Parser {
                 origin: StatementOrigin::Written,
                 form: StatementForm {
                     inverse: self.frame.reversed,
-                    nested: self.frame.structure == Structure::PropertyList,
+                    nested: matches!(self.frame.structure, Structure::PropertyList(_)),
                 },
             }),
         }

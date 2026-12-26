@@ -48,6 +48,7 @@ impl Parser {
         Some(Step::NEXT)
     }
 
+    #[inline(always)]
     pub(super) fn directive(
         &mut self,
         directive: Directive,

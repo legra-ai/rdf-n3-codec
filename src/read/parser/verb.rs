@@ -3,7 +3,7 @@
 use super::{
     Parser,
     core::Step,
-    frame::{Role, Structure},
+    frame::{Role, Structure, Subject},
     state::{State, VerbAfter},
 };
 use crate::{
@@ -18,6 +18,7 @@ use crate::{
 };
 
 impl Parser {
+    #[inline(always)]
     pub(super) fn verb(
         &mut self,
         after: VerbAfter,
@@ -99,6 +100,7 @@ impl Parser {
         Ok(())
     }
 
+    #[inline(always)]
     pub(super) fn of(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
         let of = match kind {
             Kind::Word => self.keywords.meaning(Self::text(bytes)?) == Word::Keyword(Keyword::Of),
@@ -121,6 +123,7 @@ impl Parser {
         if kind == Kind::Word
             && self.keywords.meaning(Self::text(bytes)?) == Word::Keyword(Keyword::Id)
         {
+            self.frame.structure = Structure::PropertyList(Subject::Iri);
             self.state = State::BracketName;
             return Ok(Step::NEXT);
         }
@@ -145,7 +148,7 @@ impl Parser {
                 Ok(Step::NEXT)
             }
             (Kind::CloseFormula, Structure::Formula { parent }) => self.close_formula(parent),
-            (Kind::CloseBracket, Structure::PropertyList) => {
+            (Kind::CloseBracket, Structure::PropertyList(_)) => {
                 // The subject stays: it is the item that the brackets make.
                 self.terms.truncate(self.frame.base + 1);
                 self.close();
@@ -161,7 +164,7 @@ impl Parser {
         match self.frame.structure {
             Structure::Document => "'.'",
             Structure::Formula { .. } => "'.' or '}'",
-            Structure::PropertyList => "']'",
+            Structure::PropertyList(_) => "']'",
             Structure::List(_) => "')'",
         }
     }
