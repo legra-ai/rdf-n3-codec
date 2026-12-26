@@ -53,3 +53,22 @@ async fn the_empty_prefix_without_a_declaration() {
     assert!(matches!(read(false).await.1, Some(ReadError::Name(_))));
     assert!(matches!(error(":a :b :c .").await, ReadError::Name(_)));
 }
+
+/// A reference without a path takes the path of the base as it is written
+/// (RFC 3986 section 5.2.2); every other relative one loses its dot segments.
+#[tokio::test]
+async fn a_base_keeps_its_dot_segments() {
+    let base = "http://e.org/a/../b";
+    let statements = "@prefix : <#> . <> <#p> <?q> . <c> <../c> :o .";
+    let expected = [
+        format!("Written {{0}}: <{base}> <{base}#p> <{base}?q>"),
+        format!("Written {{0}}: <http://e.org/c> <http://e.org/c> <{base}#o>"),
+    ];
+    let mut reader = N3Reader::new(statements.as_bytes(), LIMITS).with_base(iri(base));
+    let (items, error) = drain(&mut reader).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(items, expected);
+    let declared = format!("@base <{base}> . {statements}");
+    let mut reader = N3Reader::new(declared.as_bytes(), LIMITS);
+    assert_eq!(drain(&mut reader).await.0, expected);
+}
