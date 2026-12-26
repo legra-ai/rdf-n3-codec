@@ -125,6 +125,14 @@ A statement is returned as soon as the text shows that it is complete. `:a :b "c
 complete at the period. For `:a :b :c.` the reader needs one more byte, because a
 name may go on after a period.
 
+## Positions
+
+`error_position` says where reading failed. With `with_item_positions`, `item_position`
+also says where each item is written: a statement at its verb, a formula at its braces,
+a statement that a list or a path implies at the `(`, `!` or `^`. The reader then keeps
+two places for each open structure, and counts line ends only from the last place it
+looked up, so each byte is counted once. Without that option it keeps nothing.
+
 ## Limits
 
 The input buffer has 2 KiB by default, set with `with_memory_budget`, and grows only to

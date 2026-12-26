@@ -32,6 +32,9 @@ impl Parser {
         loop {
             if self.state == State::ItemComplete {
                 if let Some(emit) = self.complete_item()? {
+                    if let Some(places) = &mut self.places {
+                        places.found(&emit);
+                    }
                     return Ok(Progress::Item(emit));
                 }
                 continue;
@@ -46,7 +49,11 @@ impl Parser {
                     _ => Err(ReadError::Syntax("'}'")),
                 };
             }
+            let state = self.state;
             let step = self.step(token, window.bytes(token))?;
+            if let Some(places) = &mut self.places {
+                places.track(state, token, window, &step, self.outer.len());
+            }
             if step.consumed {
                 window.consume(token);
             }

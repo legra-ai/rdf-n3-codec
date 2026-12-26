@@ -54,6 +54,8 @@ pub(crate) struct ReadOptions {
     pub(crate) implied_default_prefix: bool,
     pub(crate) nesting: usize,
     pub(crate) quantifiers: usize,
+    /// Whether to keep track of where items are written.
+    pub(crate) positions: bool,
 }
 
 impl ReadOptions {
@@ -72,6 +74,7 @@ impl ReadOptions {
             implied_default_prefix: true,
             nesting: Self::NESTING,
             quantifiers: Self::QUANTIFIERS,
+            positions: false,
         }
     }
 

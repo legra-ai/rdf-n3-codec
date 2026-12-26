@@ -133,6 +133,15 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
         self
     }
 
+    /// Keeps track of where items are written, for [`Self::item_position`].
+    /// That takes 32 bytes for each open formula, list and property list. Set
+    /// it before the first pull; later it has no effect.
+    #[must_use]
+    pub const fn with_item_positions(mut self) -> Self {
+        self.parser.options_mut().positions = true;
+        self
+    }
+
     /// The size of the input buffer. Set it before the first pull; later it
     /// has no effect.
     ///
@@ -206,6 +215,26 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     #[must_use]
     pub const fn prefixes(&self) -> &PrefixMap {
         self.parser.names().prefixes()
+    }
+
+    /// Where the item is written that [`Self::lend_item`] returned last, if
+    /// [`Self::with_item_positions`] asked for it:
+    ///
+    /// - a statement: the start of its verb, which `;` and `,` may put on a
+    ///   later or an earlier line than the subject or the object;
+    /// - a statement that a list implies: the `(` of the list;
+    /// - a statement that a path implies: the `!` or `^`;
+    /// - the start and the end of a formula: its `{` and its `}`;
+    /// - a quantified name: the name.
+    ///
+    /// `None` before the first item, after the last, and after an error, for
+    /// which there is [`Self::error_position`].
+    #[must_use]
+    pub fn item_position(&self) -> Option<DocumentPosition> {
+        match self.phase {
+            Phase::Reading => self.parser.item_position(),
+            Phase::Ready | Phase::Complete | Phase::Failed => None,
+        }
     }
 
     /// Where reading failed: the start of the token that could not be read.
