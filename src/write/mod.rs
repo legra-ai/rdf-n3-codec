@@ -1,12 +1,10 @@
 //! The encoder, which turns items into text, and the writer, which hands the
 //! text to a sink.
 
-mod clock;
 mod encoder;
 mod error;
 mod fragment;
 mod level;
-mod names;
 mod part;
 mod plain;
 mod quoted;

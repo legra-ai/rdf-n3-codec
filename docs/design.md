@@ -247,8 +247,9 @@ statement uses is written as `{ … } .`, which N3 allows.
 Most statements have no formula or list, and stand next to none. Their text goes right to
 its place: the document's output, or the text of the open formula. The writer keeps the
 subject and predicate of the last statement, and compares them with the next before it
-spells them, so what repeats is not spelled again. For prefixed names it remembers the
-last few namespaces, and the last few IRIs that have no prefix.
+spells them, so what repeats is not spelled again. The `Abbreviator` of
+[iri-namespace](https://crates.io/crates/iri-namespace) finds the prefixed names. It
+remembers the last few namespaces, and the last few IRIs that have no prefix.
 
 ### Names
 

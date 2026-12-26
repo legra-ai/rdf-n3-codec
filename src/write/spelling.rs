@@ -1,17 +1,13 @@
 //! How terms are spelled.
 
 use iri_namespace::{
-    LocalGrammar, NameProduction, PrefixLabel, PrefixMap, PrefixSyntax, RedeclarationPolicy,
+    Abbreviator, IriPlace, LocalGrammar, NameProduction, NameSyntax, PrefixBinding, PrefixLabel,
+    PrefixMap, PrefixSyntax, RedeclarationPolicy,
 };
 use iri_rfc3987::Iri;
 use rdf_structural_model::{DatatypeOrigin, RDF_DIR_LANG_STRING, RDF_LANG_STRING};
 
-use super::{
-    WriteError,
-    names::{Names, Place},
-    quoted::Quoted,
-    text_eq::TextEq as _,
-};
+use super::{WriteError, quoted::Quoted, text_eq::TextEq as _};
 use crate::{
     item::Quantifier,
     options::WriteLimits,
@@ -35,11 +31,11 @@ pub(super) enum Role {
 
 impl Role {
     #[inline(always)]
-    const fn place(self) -> Place {
+    const fn place(self) -> IriPlace {
         match self {
-            Self::Subject => Place::Subject,
-            Self::Object => Place::Object,
-            Self::Verb | Self::Inverse => Place::Predicate,
+            Self::Subject => IriPlace::Subject,
+            Self::Object => IriPlace::Object,
+            Self::Verb | Self::Inverse => IriPlace::Predicate,
         }
     }
 }
@@ -47,17 +43,20 @@ impl Role {
 /// The names in force.
 #[derive(Debug)]
 pub(super) struct Spelling {
-    names: Names,
+    names: Abbreviator,
     prefix_limit: usize,
     held_limit: usize,
     pub(super) quantifiers: Quantifiers,
 }
 
 impl Spelling {
+    /// N3 has the prefixed names of Turtle.
+    const SYNTAX: NameSyntax = NameSyntax::Turtle;
+
     pub(super) fn new(limits: WriteLimits, quantifiers: usize) -> Self {
         let held_limit = limits.held_bytes.get();
         Self {
-            names: Names::new(PrefixMap::new(RedeclarationPolicy::Replace)),
+            names: Abbreviator::new(PrefixMap::new(RedeclarationPolicy::Replace), Self::SYNTAX),
             prefix_limit: limits.prefixes,
             held_limit,
             quantifiers: Quantifiers::new(quantifiers, held_limit),
@@ -72,7 +71,7 @@ impl Spelling {
         text: &mut Vec<u8>,
     ) -> Result<(), WriteError> {
         let invalid = || WriteError::Prefix(label.as_str().into());
-        if !Names::SYNTAX.accepts_prefix(label) {
+        if !Self::SYNTAX.accepts_prefix(label) {
             return Err(invalid());
         }
         let prefixes = self.names.prefixes();
@@ -82,8 +81,10 @@ impl Spelling {
             });
         }
         self.names
-            .prefixes_mut()
-            .declare(label.to_owned_label(), namespace.clone())
+            .declare_binding(PrefixBinding::new(
+                label.to_owned_label(),
+                namespace.clone(),
+            ))
             .map_err(|_| invalid())?;
         let declaration =
             PrefixSyntax::Turtle.format_declaration(label.as_str(), namespace.as_str());
@@ -96,13 +97,13 @@ impl Spelling {
     /// and the limit allow.
     pub(super) fn know_prefixes(&mut self, known: &PrefixMap) {
         let limit = self.prefix_limit;
-        let prefixes = self.names.prefixes_mut();
         for binding in known.iter() {
             let label = binding.label();
+            let prefixes = self.names.prefixes();
             let room = prefixes.len() < limit || prefixes.get(label.as_str()).is_some();
-            if room && Names::SYNTAX.accepts_prefix(label) {
+            if room && Self::SYNTAX.accepts_prefix(label) {
                 // A map that replaces refuses no prefix.
-                let _ = prefixes.declare_binding(binding.clone());
+                let _ = self.names.declare_binding(binding.clone());
             }
         }
     }
@@ -124,7 +125,7 @@ impl Spelling {
             return Err(WriteError::VariableName(name.into()));
         }
         self.quantifiers.declare(name, kind, variable.scope())?;
-        self.names.write(name, Place::Object, text);
+        self.write_iri(name, IriPlace::Object, text);
         Ok(())
     }
 
@@ -168,9 +169,25 @@ impl Spelling {
         }
         match Self::symbol(iri, role) {
             Some(symbol) => text.extend_from_slice(symbol),
-            None => self.names.write(iri, role.place(), text),
+            None => self.write_iri(iri, role.place(), text),
         }
         Ok(())
+    }
+
+    /// Appends the prefixed name of `iri`, or `<…>` if it has none.
+    #[inline(always)]
+    fn write_iri(&mut self, iri: &str, place: IriPlace, text: &mut Vec<u8>) {
+        if self.names.prefixes().is_empty() || !self.write_name(iri, place, text) {
+            text.push(b'<');
+            text.extend_from_slice(iri.as_bytes());
+            text.push(b'>');
+        }
+    }
+
+    /// Appends the prefixed name of `iri`, or says that it has none. In one
+    /// place, as the search is long.
+    fn write_name(&mut self, iri: &str, place: IriPlace, text: &mut Vec<u8>) -> bool {
+        self.names.append_name(iri, place, text)
     }
 
     /// The symbol that stands for `iri` in this place.
@@ -241,7 +258,7 @@ impl Spelling {
         if self.quantifiers.get(name) != Some((variable.kind(), variable.scope())) {
             return Err(WriteError::UndeclaredVariable(name.into()));
         }
-        self.names.write(name, role.place(), text);
+        self.write_iri(name, role.place(), text);
         Ok(())
     }
 
@@ -276,7 +293,7 @@ impl Spelling {
         Quoted(lexical).write(text);
         if !(implied && string) {
             text.extend_from_slice(b"^^");
-            self.names.write(datatype, Place::Datatype, text);
+            self.write_iri(datatype, IriPlace::Datatype, text);
         }
         Ok(())
     }

@@ -4,13 +4,10 @@
 //! comparing the few dozen bytes of an IRI or a label. These comparisons are
 //! inlined, and take eight bytes at a time.
 
-/// Inlined equality and prefix tests.
+/// Inlined equality.
 pub(super) trait TextEq {
     /// Whether `self` and `other` hold the same bytes.
     fn text_eq(&self, other: &Self) -> bool;
-
-    /// Whether `self` begins with `prefix`.
-    fn text_starts_with(&self, prefix: &Self) -> bool;
 }
 
 impl TextEq for [u8] {
@@ -18,22 +15,12 @@ impl TextEq for [u8] {
     fn text_eq(&self, other: &Self) -> bool {
         self.len() == other.len() && Words::same(self, other)
     }
-
-    #[inline(always)]
-    fn text_starts_with(&self, prefix: &Self) -> bool {
-        self.len() >= prefix.len() && Words::same(&self[..prefix.len()], prefix)
-    }
 }
 
 impl TextEq for str {
     #[inline(always)]
     fn text_eq(&self, other: &Self) -> bool {
         self.as_bytes().text_eq(other.as_bytes())
-    }
-
-    #[inline(always)]
-    fn text_starts_with(&self, prefix: &Self) -> bool {
-        self.as_bytes().text_starts_with(prefix.as_bytes())
     }
 }
 
@@ -79,15 +66,12 @@ mod tests {
         for length in 0..=base.len() {
             let text = &base[..length];
             assert!(text.text_eq(text));
-            assert!(base.text_starts_with(text));
             for at in 0..length {
                 let mut changed = text.to_vec();
                 changed[at] ^= 1;
                 assert!(!text.text_eq(&changed));
-                assert!(!base.text_starts_with(&changed));
             }
         }
         assert!(!"ab".text_eq("abc"));
-        assert!(!"ab".text_starts_with("abc"));
     }
 }
