@@ -88,7 +88,23 @@ impl Spelling {
         let declaration =
             PrefixSyntax::Turtle.format_declaration(label.as_str(), namespace.as_str());
         text.extend_from_slice(declaration.as_bytes());
+        text.push(b'\n');
         Ok(())
+    }
+
+    /// Takes over prefixes that the document declares elsewhere, as far as N3
+    /// and the limit allow.
+    pub(super) fn know_prefixes(&mut self, known: &PrefixMap) {
+        let limit = self.prefix_limit;
+        let prefixes = self.names.prefixes_mut();
+        for binding in known.iter() {
+            let label = binding.label();
+            let room = prefixes.len() < limit || prefixes.get(label.as_str()).is_some();
+            if room && Names::SYNTAX.accepts_prefix(label) {
+                // A map that replaces refuses no prefix.
+                let _ = prefixes.declare_binding(binding.clone());
+            }
+        }
     }
 
     /// Declares a variable, and appends the declaration to `text`.

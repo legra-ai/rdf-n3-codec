@@ -74,6 +74,18 @@ impl Level {
         self.rope(place).push(text);
     }
 
+    /// Has `write` put text at the end of what is finished.
+    pub(super) fn fill(
+        &mut self,
+        write: impl FnOnce(&mut Vec<u8>) -> Result<(), WriteError>,
+    ) -> Result<(), WriteError> {
+        let text = self.text.tail();
+        let before = text.len();
+        write(text)?;
+        self.added += text.len() - before;
+        Ok(())
+    }
+
     /// Puts text that was added before.
     pub(super) fn put_rope(&mut self, place: Place, text: Rope) {
         self.rope(place).append(text);
