@@ -42,7 +42,7 @@ pub(in crate::read) struct Trail {
     begun: bool,
     /// What the prefix whose label was lent last is declared for, if a valid
     /// IRI follows.
-    pub(super) declared: Option<IriRef<String>>,
+    pub(in crate::read) declared: Option<IriRef<String>>,
 }
 
 /// The parser before it took a token.

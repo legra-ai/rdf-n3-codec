@@ -1,7 +1,7 @@
 //! What is told of a token that the parser took.
 
 use super::{
-    Parser, Trail,
+    Parser,
     frame::{Structure, Subject},
     state::{Directive, State},
     token::{Before, Seen},
@@ -12,7 +12,7 @@ use crate::{
         keywords::{self, Word},
         lexeme::Kind,
     },
-    token::{Bracket, Keyword, Namespace, NumberKind, TokenKind},
+    token::{Bracket, Keyword, NumberKind, TokenKind},
     vocabulary::Vocabulary,
 };
 
@@ -82,36 +82,13 @@ impl Parser {
         })
     }
 
-    /// The kind of `seen`, whose text is `text`, and the namespace of its
-    /// prefix, if it has one.
-    pub(in crate::read) fn told<'a>(
-        &'a self,
-        seen: Seen,
-        text: &'a str,
-        trail: &'a Trail,
-    ) -> Result<(TokenKind<'a>, Option<Namespace<'a>>), ReadError> {
-        let kind = match (seen.class, seen.lexeme.kind) {
-            (Class::BareName, _) => {
-                let found = self.known("")?;
-                let namespace = found.view();
-                return Ok((TokenKind::BareName { namespace }, Some(found)));
-            }
-            (Class::Scanned, Kind::Name { colon }) => {
-                let prefix = &text[..colon];
-                let found = self.known(prefix)?;
-                let name = TokenKind::PrefixedName {
-                    prefix,
-                    local: &text[colon + 1..],
-                    namespace: found.view(),
-                };
-                return Ok((name, Some(found)));
-            }
-            (Class::PrefixLabel, _) => {
-                let prefix = &text[..text.len() - 1];
-                let declared = trail.declared.as_ref();
-                let namespace = declared.and_then(|reference| self.names.here(reference));
-                return Ok((TokenKind::PrefixLabel { prefix }, namespace));
-            }
+    /// The kind of `seen`, whose text is `text`.
+    pub(in crate::read) fn kind(seen: Seen, text: &str) -> Result<TokenKind<'_>, ReadError> {
+        Ok(match (seen.class, seen.lexeme.kind) {
+            (Class::BareName, _) => TokenKind::BareName,
+            (Class::PrefixLabel, _) => TokenKind::PrefixLabel {
+                prefix: &text[..text.len() - 1],
+            },
             (Class::ListedWord, _) => TokenKind::ListedWord,
             (Class::Boolean, _) => TokenKind::Boolean,
             (Class::Keyword(keyword), _) => TokenKind::Keyword(keyword),
@@ -121,16 +98,12 @@ impl Parser {
                 text: &text[1..],
                 is_detached,
             },
+            (Class::Scanned, Kind::Name { colon }) => TokenKind::PrefixedName {
+                prefix: &text[..colon],
+                local: &text[colon + 1..],
+            },
             (Class::Scanned, kind) => Self::scanned(kind, text)?,
-        };
-        Ok((kind, None))
-    }
-
-    /// The namespace of a prefix that the parser has already looked up.
-    fn known(&self, prefix: &str) -> Result<Namespace<'_>, ReadError> {
-        self.names
-            .namespace_of(prefix)
-            .ok_or(ReadError::Syntax("a declared prefix"))
+        })
     }
 
     /// A kind that needs nothing but the scanner.

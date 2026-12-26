@@ -8,7 +8,7 @@ use crate::{ReadError, term::IriView, token::Namespace};
 
 /// The declarations in force. N3 has the prefixed names of Turtle.
 #[derive(Debug)]
-pub(super) struct Names {
+pub(crate) struct Names {
     prefixes: PrefixMap,
     /// The namespace of the empty prefix while the document declares none.
     implied: Option<Iri<String>>,
@@ -96,7 +96,7 @@ impl Names {
     }
 
     /// What `reference` stands for if it is declared here.
-    pub(super) fn here<'a>(&self, reference: &'a IriRef<String>) -> Option<Namespace<'a>> {
+    pub(crate) fn here<'a>(&self, reference: &'a IriRef<String>) -> Option<Namespace<'a>> {
         if reference.has_scheme() {
             let iri = IriView::new_unchecked(reference.as_str());
             return Some(Namespace::Absolute(iri));
@@ -137,7 +137,7 @@ impl Names {
     }
 
     /// What `prefix` stands for here.
-    pub(super) fn namespace_of(&self, prefix: &str) -> Option<Namespace<'_>> {
+    pub(crate) fn namespace_of(&self, prefix: &str) -> Option<Namespace<'_>> {
         if let Some(namespace) = self.namespace(prefix) {
             let iri = IriView::new_unchecked(namespace.as_str());
             return Some(Namespace::Absolute(iri));

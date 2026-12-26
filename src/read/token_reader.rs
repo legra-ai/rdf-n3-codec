@@ -203,12 +203,12 @@ impl<R: AsyncRead + Unpin> N3TokenReader<R> {
         let Source { window, parser, .. } = &self.source;
         self.place = window.position_after(self.place);
         let text = Parser::text(window.bytes(seen.lexeme))?;
-        let (kind, namespace) = parser.told(seen, text, &self.trail)?;
         Ok(Some(Token {
             text,
             position: self.place,
-            kind,
-            namespace,
+            kind: Parser::kind(seen, text)?,
+            names: parser.names(),
+            declared: self.trail.declared.as_ref(),
             facts: seen.facts,
         }))
     }

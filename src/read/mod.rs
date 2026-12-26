@@ -16,6 +16,7 @@ mod unbased;
 mod window;
 
 pub use comments::Comment;
+pub(crate) use names::Names;
 pub use reader::N3Reader;
 pub(crate) use scan::NumberToken;
 pub use token_reader::N3TokenReader;

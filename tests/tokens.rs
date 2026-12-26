@@ -153,15 +153,13 @@ async fn names_have_the_namespace_in_force() {
     let mut names = Vec::new();
     while let Some(token) = reader.lend_token().await.unwrap() {
         match token.kind() {
-            TokenKind::PrefixedName {
-                prefix,
-                local,
-                namespace,
-            } => {
+            TokenKind::PrefixedName { prefix, local } => {
+                let namespace = token.namespace().unwrap();
                 names.push(format!("{prefix}|{local}|<{}>", namespace.as_str()));
             }
-            TokenKind::BareName { namespace } => {
-                names.push(format!("{}||<{}>", token.text(), namespace.as_str()))
+            TokenKind::BareName => {
+                let namespace = token.namespace().unwrap();
+                names.push(format!("{}||<{}>", token.text(), namespace.as_str()));
             }
             TokenKind::PrefixLabel { prefix } => {
                 let namespace = token.namespace().unwrap();

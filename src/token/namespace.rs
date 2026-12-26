@@ -34,14 +34,6 @@ impl<'a> Namespace<'a> {
             Self::Relative(relative) => relative.reference,
         }
     }
-
-    /// The same without its kind: see [`TokenKind`](super::TokenKind).
-    pub(crate) fn view(self) -> IriView<'a> {
-        match self {
-            Self::Absolute(iri) => iri,
-            Self::Relative(relative) => IriView::new_unchecked(relative.reference),
-        }
-    }
 }
 
 impl<'a> RelativeNamespace<'a> {
