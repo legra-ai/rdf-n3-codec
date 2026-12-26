@@ -62,6 +62,14 @@ impl Window {
         self.origin.after(&self.buffer[..self.start])
     }
 
+    /// The same, counted on from `known`, the place of an earlier token.
+    pub(super) fn position_after(&self, known: DocumentPosition) -> DocumentPosition {
+        let from = known.max(self.origin);
+        let skipped = usize::try_from(from.byte_offset() - self.origin.byte_offset())
+            .map_or(self.start, |bytes| bytes.min(self.start));
+        from.after(&self.buffer[skipped..self.start])
+    }
+
     /// The bytes of the token that [`Self::peek`] returned.
     pub(super) fn bytes(&self, token: Lexeme) -> &[u8] {
         &self.buffer[self.start..self.start + token.length]

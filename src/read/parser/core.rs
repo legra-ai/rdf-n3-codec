@@ -7,6 +7,7 @@ use rdf_structural_model::LanguageTag;
 use super::{
     emit::{After, Emit},
     frame::{Frame, Role, Structure},
+    places::Places,
     state::State,
 };
 use crate::{
@@ -39,6 +40,8 @@ pub(in crate::read) struct Parser {
     pub(super) label: String,
     /// The language tag that was read last.
     pub(super) language: Option<Arc<LanguageTag>>,
+    /// Where items are written, if the caller wants to know.
+    pub(super) places: Option<Box<Places>>,
 }
 
 /// What a step did.
@@ -76,6 +79,7 @@ impl Parser {
             quantifiers: Quantifiers::new(options.quantifiers, options.held_bytes()),
             label: String::new(),
             language: None,
+            places: None,
             options,
         }
     }
@@ -95,6 +99,7 @@ impl Parser {
     /// Prepares for the first token, once the options are final.
     pub(in crate::read) fn begin(&mut self) -> Result<(), ReadError> {
         self.quantifiers.limit(self.options.quantifiers);
+        self.places = self.options.positions.then(|| Box::new(Places::new()));
         if self.options.implied_default_prefix {
             self.names.imply_default_prefix()?;
         }
