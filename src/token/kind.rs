@@ -1,7 +1,5 @@
 //! What a token is.
 
-use crate::term::IriView;
-
 /// What a token is, with its parts as the document writes them: escapes are
 /// not decoded.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -9,22 +7,19 @@ use crate::term::IriView;
 pub enum TokenKind<'a> {
     /// `<…>`.
     Iri,
-    /// `prefix:local`.
+    /// `prefix:local`. [`Token::namespace`](super::Token::namespace) is what the
+    /// prefix stands for here.
     PrefixedName {
         /// The part before the colon.
         prefix: &'a str,
         /// The part after it.
         local: &'a str,
-        /// What the prefix stands for here. A later declaration may change it.
-        namespace: IriView<'a>,
     },
     /// A name without a colon, in the namespace of the empty prefix. Only
     /// documents with `@keywords` have these.
-    BareName {
-        /// What the empty prefix stands for here.
-        namespace: IriView<'a>,
-    },
+    BareName,
     /// The prefix that a declaration defines, with its colon.
+    /// [`Token::namespace`](super::Token::namespace) is what it gets.
     PrefixLabel {
         /// The part before the colon.
         prefix: &'a str,

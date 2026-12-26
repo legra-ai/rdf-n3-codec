@@ -35,6 +35,18 @@ pub enum Dialect {
     Current,
 }
 
+/// What a relative IRI is where no base is in force.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RelativeIris {
+    /// An error: [`ReadError::RelativeIri`](crate::ReadError::RelativeIri).
+    #[default]
+    Refused,
+    /// Kept as it is written. The reader then accepts what it would accept
+    /// with a base. The namespace of a prefix that depends on the base is
+    /// [`Namespace::Relative`](crate::Namespace::Relative).
+    Kept,
+}
+
 /// What `:a <= :b` states.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ImpliedBy {

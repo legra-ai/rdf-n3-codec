@@ -1,6 +1,6 @@
 //! Where tokens must stand apart.
 
-use super::{Keyword, Token, TokenKind};
+use super::Token;
 
 /// What must come between two tokens for a reader to find the same two.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,7 +17,9 @@ pub enum Spacing {
 /// nothing, so it can outlive the token.
 ///
 /// A program that writes the tokens of a document again may choose all white
-/// space, as long as it keeps to [`Self::spacing`].
+/// space, as long as it keeps to [`Self::spacing`]. If it changes the text of a
+/// token too, [`Self::of`] and [`Self::spacing_before`] apply the same rule to
+/// the new text.
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -69,25 +71,31 @@ enum End {
 }
 
 impl TokenEnd {
-    pub(super) fn of(token: &Token<'_>) -> Self {
-        let bytes = token.text.as_bytes();
-        Self(match token.kind {
-            TokenKind::Comment { .. } => End::Comment,
-            TokenKind::Dot => End::Dot,
-            TokenKind::Number(_) => End::Number,
-            TokenKind::Keyword(Keyword::ImpliedBy | Keyword::Inverse) => End::Angle,
-            TokenKind::Keyword(Keyword::SameAs | Keyword::Implies) => End::Closed,
-            TokenKind::String if bytes.len() == 2 => End::EmptyString(bytes[0]),
-            TokenKind::LanguageTag { .. } => End::AtWord,
-            TokenKind::Keyword(_) | TokenKind::Boolean if bytes.starts_with(b"@") => End::AtWord,
-            TokenKind::Keyword(_)
-            | TokenKind::Boolean
-            | TokenKind::PrefixedName { .. }
-            | TokenKind::BareName { .. }
-            | TokenKind::PrefixLabel { .. }
-            | TokenKind::ListedWord
-            | TokenKind::BlankNode { .. }
-            | TokenKind::Variable { .. } => End::Name,
+    /// The end of the token that `text` is. For a token whose text the caller
+    /// changed or made; [`Token::end`] is the same for one of a document.
+    ///
+    /// The text alone shows what counts, so no [`TokenKind`](super::TokenKind)
+    /// is needed.
+    ///
+    /// ```
+    /// use rdf_n3_codec::{Spacing, TokenEnd};
+    ///
+    /// assert_eq!(TokenEnd::of("ex:a").spacing_before("ex:b"), Spacing::Required);
+    /// assert_eq!(TokenEnd::of("<urn:a>").spacing_before("ex:b"), Spacing::Optional);
+    /// assert_eq!(TokenEnd::of("''").spacing_before("'x'"), Spacing::Required);
+    /// assert_eq!(TokenEnd::of("''").spacing_before("\"x\""), Spacing::Optional);
+    /// ```
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        Self(match text.as_bytes() {
+            [b'#', ..] => End::Comment,
+            b"." => End::Dot,
+            b"<=" | b"<-" => End::Angle,
+            [quote @ (b'"' | b'\''), last] if quote == last => End::EmptyString(*quote),
+            [b'@', ..] => End::AtWord,
+            [b'0'..=b'9' | b'+' | b'-' | b'.', ..] => End::Number,
+            [b'?' | b'\\', ..] => End::Name,
+            [first, ..] if Self::may_be_in_name(*first) => End::Name,
             _ => End::Closed,
         })
     }
@@ -110,9 +118,16 @@ impl TokenEnd {
     /// this never says that it is not when it is.
     #[must_use]
     pub fn spacing(self, next: &Token<'_>) -> Spacing {
-        let first = next.text.as_bytes().first().copied().unwrap_or(b' ');
+        self.spacing_before(next.text)
+    }
+
+    /// The same for the token that `next` is, whose text the caller changed or
+    /// made.
+    #[must_use]
+    pub fn spacing_before(self, next: &str) -> Spacing {
+        let first = next.as_bytes().first().copied().unwrap_or(b' ');
         // A period that ends a statement is no part of what comes before it.
-        let ends = next.kind == TokenKind::Dot;
+        let ends = next == ".";
         let required = match self.0 {
             End::Closed => false,
             End::Comment => return Spacing::LineBreak,

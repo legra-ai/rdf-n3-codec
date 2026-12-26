@@ -157,6 +157,7 @@ Most facts are known when the token is read. These need more:
 | --- | --- |
 | Whether the first term of a statement is a subject | It always is. What starts a statement and is no subject is a directive, which its word shows |
 | Whether `[` starts an IRI property list | The reader looks past white space and comments for the word `id` |
+| What a prefix is declared for, at its label | The reader looks past white space and comments for the IRI |
 | Whether an empty line follows a comment | The reader looks past white space, up to the end of the first empty line |
 | Whether a term starts a path | It is not told, as a formula of any size may come before the `!` or `^`. The operator says so: the term that ended just before it is the first of the path |
 
@@ -167,7 +168,9 @@ may not be either. These are the only documents that `N3Reader` reads and
 `Token::gap` says whether an empty line precedes a token. A comment tells what follows it,
 but the empty lines between statements without comments would be lost otherwise.
 
-`TokenEnd::spacing` says what must stand between two tokens. White space is needed
+`TokenEnd::spacing` says what must stand between two tokens. The rule depends on their
+texts only, so `TokenEnd::of` and `spacing_before` give it also for a text that the
+caller changed. White space is needed
 
 - between a name, word, label or variable and a token whose first character a name may
   have: `:a :b`, `a :b`, `:a -1`, `:a .5`. A period that ends a statement needs none;
@@ -179,6 +182,18 @@ but the empty lines between statements without comments would be lost otherwise.
 - after `<=` and `<-`, unless `<`, `"` or `{` follows, as `<=:b>` is an IRI.
 
 A line break is needed after a comment.
+
+`Token::namespace` is what the prefix of a name stands for. The label in a declaration has
+the namespace that it gets there, so a formatter that renames prefixes can write the new
+label without waiting for the IRI. If no valid IRI follows, the label has none, and the
+next pull gives the error.
+
+With `RelativeIris::Kept`, relative IRIs need no base. The reader then accepts what it
+accepts with one. It resolves them against a base of its own, only to check them, and tells
+nobody the result. A prefix for a relative IRI has a `Namespace::Relative`: the reference
+as written, with its escapes decoded. A document may also declare a base that is relative,
+which changes what later references mean. So a `RelativeNamespace` counts the relative
+bases before it, and two are equal only if they mean the same IRI.
 
 ## Limits
 

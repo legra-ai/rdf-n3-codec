@@ -3,15 +3,17 @@
 use iri_namespace::{ExpansionError, LocalGrammar, PrefixLabel, PrefixMap, RedeclarationPolicy};
 use iri_rfc3987::{Iri, IriRef};
 
-use super::escapes::Escapes;
-use crate::ReadError;
+use super::{escapes::Escapes, unbased::Unbased};
+use crate::{ReadError, term::IriView, token::Namespace};
 
 /// The declarations in force. N3 has the prefixed names of Turtle.
 #[derive(Debug)]
-pub(super) struct Names {
+pub(crate) struct Names {
     prefixes: PrefixMap,
     /// The namespace of the empty prefix while the document declares none.
     implied: Option<Iri<String>>,
+    /// Set if relative IRIs without a base are kept.
+    unbased: Option<Box<Unbased>>,
     prefix_limit: usize,
     iri_limit: usize,
 }
@@ -21,6 +23,7 @@ impl Names {
         Self {
             prefixes: PrefixMap::new(RedeclarationPolicy::Replace),
             implied: None,
+            unbased: None,
             prefix_limit,
             iri_limit,
         }
@@ -34,10 +37,17 @@ impl Names {
         self.prefixes.set_base(Some(base));
     }
 
+    /// Keeps relative IRIs where no base is in force, or refuses them.
+    pub(super) fn keep_relative(&mut self, keep: bool) {
+        self.unbased = keep.then(|| Box::new(Unbased::new()));
+    }
+
     /// Gives the empty prefix the namespace that the base and `#` make.
     pub(super) fn imply_default_prefix(&mut self) -> Result<(), ReadError> {
         if self.prefixes.base().is_some() {
             self.implied = Some(self.prefixes.resolve("#")?);
+        } else if let Some(unbased) = &mut self.unbased {
+            unbased.implied = true;
         }
         Ok(())
     }
@@ -50,7 +60,10 @@ impl Names {
                 limit: self.prefix_limit,
             });
         }
-        let namespace = self.reference(text, String::new())?;
+        let namespace = self.declared(text)?;
+        if let Some(unbased) = &mut self.unbased {
+            unbased.declare(label, !namespace.has_scheme());
+        }
         let label = PrefixLabel::try_new(label.to_owned())
             .map_err(|_| ReadError::Syntax("a prefix label"))?;
         self.prefixes
@@ -61,9 +74,35 @@ impl Names {
 
     /// Makes the reference `text` the base.
     pub(super) fn rebase(&mut self, text: &str) -> Result<(), ReadError> {
-        let base = self.reference(text, String::new())?;
-        self.set_base(base);
+        let base = self.declared(text)?;
+        if let Some(base) = base.as_iri() {
+            self.set_base(base.to_owned());
+        } else if let Some(unbased) = &mut self.unbased {
+            unbased.rebase();
+        }
         Ok(())
+    }
+
+    /// What a declaration for the reference `text` stands for. It is relative
+    /// only if that is kept.
+    pub(super) fn declared(&self, text: &str) -> Result<IriRef<String>, ReadError> {
+        let iri = self.reference(text, String::new())?;
+        if self.unbased.is_none() || self.prefixes.base().is_some() {
+            return Ok(iri.into());
+        }
+        let mut reference = String::new();
+        Escapes::Iri.decode_into(text, &mut reference)?;
+        IriRef::parse_owned(reference).map_err(|_| ReadError::Syntax("an IRI"))
+    }
+
+    /// What `reference` stands for if it is declared here.
+    pub(crate) fn here<'a>(&self, reference: &'a IriRef<String>) -> Option<Namespace<'a>> {
+        if reference.has_scheme() {
+            let iri = IriView::new_unchecked(reference.as_str());
+            return Some(Namespace::Absolute(iri));
+        }
+        let unbased = self.unbased.as_deref()?;
+        Some(unbased.here(reference.as_str()))
     }
 
     /// The IRI for the reference `text`, which may have escapes, in `buffer`.
@@ -83,9 +122,14 @@ impl Names {
             Err((_, text))
                 if self.prefixes.base().is_none() && IriRef::parse(text.as_str()).is_ok() =>
             {
-                return Err(ReadError::RelativeIri {
-                    reference: text.into(),
-                });
+                match &self.unbased {
+                    Some(unbased) => unbased.resolve(&text)?,
+                    None => {
+                        return Err(ReadError::RelativeIri {
+                            reference: text.into(),
+                        });
+                    }
+                }
             }
             Err((_, text)) => self.prefixes.resolve(&text)?,
         };
@@ -93,7 +137,20 @@ impl Names {
     }
 
     /// What `prefix` stands for here.
-    pub(super) fn namespace(&self, prefix: &str) -> Option<Iri<&str>> {
+    pub(crate) fn namespace_of(&self, prefix: &str) -> Option<Namespace<'_>> {
+        if let Some(namespace) = self.namespace(prefix) {
+            let iri = IriView::new_unchecked(namespace.as_str());
+            return Some(Namespace::Absolute(iri));
+        }
+        let unbased = self.unbased.as_deref()?;
+        match self.prefixes.get(prefix) {
+            Some(binding) => unbased.declared(prefix, binding.namespace().as_str()),
+            None => unbased.implied(prefix),
+        }
+    }
+
+    /// The same if that is an absolute IRI.
+    fn namespace(&self, prefix: &str) -> Option<Iri<&str>> {
         self.prefixes
             .get(prefix)
             .and_then(|binding| binding.namespace().as_iri())
@@ -113,12 +170,28 @@ impl Names {
         local: &str,
         buffer: String,
     ) -> Result<Iri<String>, ReadError> {
-        let Some(namespace) = self.namespace(prefix) else {
-            return Err(ExpansionError::UnknownPrefix {
-                prefix: prefix.to_owned(),
-            }
-            .into());
-        };
+        match self.namespace(prefix) {
+            Some(namespace) => self.append(namespace, local, buffer),
+            None => match (&self.unbased, self.namespace_of(prefix)) {
+                (Some(unbased), Some(namespace)) => {
+                    let namespace = unbased.resolve(namespace.as_str())?;
+                    self.append(namespace.borrow(), local, buffer)
+                }
+                _ => Err(ExpansionError::UnknownPrefix {
+                    prefix: prefix.to_owned(),
+                }
+                .into()),
+            },
+        }
+    }
+
+    #[inline(always)]
+    fn append(
+        &self,
+        namespace: Iri<&str>,
+        local: &str,
+        buffer: String,
+    ) -> Result<Iri<String>, ReadError> {
         let expanded = if memchr::memchr(b'\\', local.as_bytes()).is_some() {
             let suffix = LocalGrammar::PnLocal
                 .unescape(local)

@@ -54,7 +54,8 @@ impl Tokens {
             tokens.told.push(Told {
                 text: token.text().to_owned(),
                 facts: format!(
-                    "{kind} {:?} {:?} {:?} {}",
+                    "{kind} {:?} {:?} {:?} {:?} {}",
+                    token.namespace(),
                     token.role(),
                     token.statement(),
                     token.path(),

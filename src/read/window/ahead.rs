@@ -19,6 +19,8 @@ pub(super) struct Ahead {
     lines: LineBreaks,
     /// Whether that place is in a comment.
     comment: bool,
+    /// How much of an incomplete token there is scanned.
+    seen: usize,
 }
 
 /// The token after the front token.
@@ -65,30 +67,11 @@ impl Window {
         &mut self,
         bracket: Lexeme,
     ) -> Result<Option<Following>, ReadError> {
-        let live = &self.buffer[self.start..self.filled];
-        let rest = loop {
-            let rest = &live[bracket.length + self.ahead.gap..];
-            if self.ahead.comment {
-                let end = memchr::memchr3(b'\n', b'\r', b'\x0c', rest);
-                self.ahead.gap += end.map_or(rest.len(), |end| end + 1);
-                self.ahead.comment = end.is_none();
-            } else {
-                let space = Self::space(rest);
-                self.ahead.gap += space;
-                self.ahead.comment = rest.get(space) == Some(&b'#');
-                if !self.ahead.comment {
-                    break &rest[space..];
-                }
-            }
-            if self.ahead.comment && self.start + bracket.length + self.ahead.gap == self.filled {
-                break &[];
-            }
+        let Some(rest) = self.after_front(bracket)? else {
+            return Ok(None);
         };
-        self.check_gap()?;
-        if rest.is_empty() {
-            return Ok(self.ended.then_some(Following::Other));
-        }
-        if rest[0] != b'i' {
+        let rest = &self.buffer[rest..self.filled];
+        if rest.first() != Some(&b'i') {
             return Ok(Some(Following::Other));
         }
         Ok(
@@ -104,6 +87,62 @@ impl Window {
                 _ => Some(Following::Other),
             },
         )
+    }
+
+    /// The IRI in angle brackets that follows the prefix label at the front,
+    /// after whitespace and comments. `None` if more input is needed, and
+    /// `Some(None)` if something else follows.
+    pub(in crate::read) fn following_iri(
+        &mut self,
+        label: Lexeme,
+    ) -> Result<Option<Option<&[u8]>>, ReadError> {
+        let Some(start) = self.after_front(label)? else {
+            return Ok(None);
+        };
+        let rest = &self.buffer[start..self.filled];
+        if rest.first() != Some(&b'<') {
+            return Ok(Some(None));
+        }
+        Ok(
+            match Scanner::new(rest, self.ended, Mode::default(), self.ahead.seen).scan() {
+                Scan::Token(Lexeme {
+                    kind: Kind::Iri,
+                    length,
+                }) if length <= self.limit => Some(Some(&rest[..length])),
+                Scan::More { seen } if rest.len() <= self.limit.saturating_add(Self::LOOKAHEAD) => {
+                    self.ahead.seen = seen;
+                    None
+                }
+                // The parser finds out what is wrong with it.
+                _ => Some(None),
+            },
+        )
+    }
+
+    /// Where the token after the front token starts in the buffer. `None` if
+    /// more input is needed. At the end of the input no byte is there.
+    fn after_front(&mut self, front: Lexeme) -> Result<Option<usize>, ReadError> {
+        let live = &self.buffer[self.start..self.filled];
+        let found = loop {
+            let rest = &live[front.length + self.ahead.gap..];
+            if self.ahead.comment {
+                let end = memchr::memchr3(b'\n', b'\r', b'\x0c', rest);
+                self.ahead.gap += end.map_or(rest.len(), |end| end + 1);
+                self.ahead.comment = end.is_none();
+            } else {
+                let space = Self::space(rest);
+                self.ahead.gap += space;
+                self.ahead.comment = rest.get(space) == Some(&b'#');
+                if !self.ahead.comment {
+                    break rest.len() > space;
+                }
+            }
+            if self.ahead.comment && front.length + self.ahead.gap == live.len() {
+                break false;
+            }
+        };
+        self.check_gap()?;
+        Ok((found || self.ended).then_some(self.start + front.length + self.ahead.gap))
     }
 
     /// The bytes looked at stay in memory, so the limit of a token holds for
