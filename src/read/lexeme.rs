@@ -50,6 +50,8 @@ pub(super) enum Kind {
     ImpliedBy,
     /// `<-`.
     Inverse,
+    /// `#` and the rest of its line, only if the caller takes tokens.
+    Comment,
     /// The end of the input.
     End,
 }

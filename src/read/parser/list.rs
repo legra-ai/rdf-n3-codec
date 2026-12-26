@@ -35,6 +35,7 @@ impl Parser {
         self.list_statement(node, Vocabulary::First, Place::Stack(node + 1), false)
     }
 
+    #[inline(always)]
     pub(super) fn member(&mut self, kind: Kind) -> Result<Step, ReadError> {
         let node = self.current_node();
         match (kind, self.frame.structure) {

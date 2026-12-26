@@ -17,8 +17,8 @@ use crate::{
 
 /// Why the parser stopped for now.
 #[derive(Debug)]
-pub(in crate::read) enum Progress {
-    Item(Emit),
+pub(in crate::read) enum Progress<T> {
+    Item(T),
     /// More input is needed.
     Input,
     /// The document is complete.
@@ -27,7 +27,10 @@ pub(in crate::read) enum Progress {
 
 impl Parser {
     /// Goes on until there is something to say.
-    pub(in crate::read) fn run(&mut self, window: &mut Window) -> Result<Progress, ReadError> {
+    pub(in crate::read) fn run(
+        &mut self,
+        window: &mut Window,
+    ) -> Result<Progress<Emit>, ReadError> {
         std::mem::replace(&mut self.after, After::Keep).apply(&mut self.terms);
         loop {
             if self.state == State::ItemComplete {
@@ -44,10 +47,7 @@ impl Parser {
                 return Ok(Progress::Input);
             };
             if token.kind == Kind::End && self.state == State::Statement {
-                return match self.frame.structure {
-                    Structure::Document => Ok(Progress::End),
-                    _ => Err(ReadError::Syntax("'}'")),
-                };
+                return self.end();
             }
             let state = self.state;
             let step = self.step(token, window.bytes(token))?;
@@ -63,7 +63,18 @@ impl Parser {
         }
     }
 
-    fn step(&mut self, token: Lexeme, bytes: &[u8]) -> Result<Step, ReadError> {
+    /// The input ends where a statement could start.
+    pub(super) const fn end<T>(&self) -> Result<Progress<T>, ReadError> {
+        match self.frame.structure {
+            Structure::Document => Ok(Progress::End),
+            _ => Err(ReadError::Syntax("'}'")),
+        }
+    }
+
+    /// The readers of items and of tokens both call this. It is inlined, with the
+    /// methods that it calls, so that neither pays for the other.
+    #[inline(always)]
+    pub(super) fn step(&mut self, token: Lexeme, bytes: &[u8]) -> Result<Step, ReadError> {
         match self.state {
             State::Statement => self.statement(token.kind, bytes),
             State::Directive(directive) => self.directive(directive, token.kind, bytes),

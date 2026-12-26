@@ -8,6 +8,7 @@ mod options;
 mod quantifiers;
 mod read;
 mod term;
+mod token;
 mod vocabulary;
 mod write;
 
@@ -18,8 +19,12 @@ pub use item::{Item, Quantifier, Statement, StatementForm, StatementOrigin};
 pub use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
 pub use options::{Dialect, ImpliedBy, ReadLimits, WriteLimits};
 pub use rdf_structural_model::{BlankNodeOrigin, DatatypeOrigin, DocumentPosition};
-pub use read::{Comment, N3Reader};
+pub use read::{Comment, N3Reader, N3TokenReader};
 pub use term::{
     BlankNodeView, FormulaId, IriView, LanguageView, LiteralView, Term, VariableKind, VariableView,
+};
+pub use token::{
+    Bracket, Keyword, LineGap, NumberKind, PathPart, Spacing, StatementPart, Token, TokenEnd,
+    TokenKind, TokenRole,
 };
 pub use write::{N3Encoder, N3Writer, WriteError};

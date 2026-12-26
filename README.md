@@ -169,6 +169,46 @@ statements, written to memory (macOS on Apple silicon; terms were made before):
 
 The writer and the encoder themselves held 3 KiB at most.
 
+## Tokens
+
+`N3TokenReader` is for programs that keep how a document is written, such as formatters.
+It lends one token at a time, comments among them, and says what the grammar knows of
+each:
+
+```rust
+use std::num::NonZeroUsize;
+
+use rdf_n3_codec::{Keyword, LineGap, N3TokenReader, ReadLimits, TokenKind};
+
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+let document = "#Aunts\n{?x <urn:parent> ?y.?y <urn:sister> ?z}=>{?x <urn:aunt> ?z}.  #a rule";
+let limits = ReadLimits {
+    token_bytes: NonZeroUsize::new(1 << 20).ok_or("zero")?,
+    prefixes: 1_000,
+};
+let mut reader = N3TokenReader::new(document.as_bytes(), limits);
+let mut text = String::new();
+while let Some(token) = reader.lend_token().await? {
+    let implies = token.kind() == TokenKind::Keyword(Keyword::Implies);
+    if implies || token.gap() > LineGap::SameLine {
+        text.push('\n');
+    } else {
+        text.push(' ');
+    }
+    text.push_str(token.text());
+}
+assert_eq!(
+    text.trim_start(),
+    "#Aunts\n{ ?x <urn:parent> ?y . ?y <urn:sister> ?z }\n=> { ?x <urn:aunt> ?z } . #a rule",
+);
+# Ok(())
+# }
+```
+
+It accepts and refuses the same documents as `N3Reader`, as both use one scanner and one
+grammar. `TokenEnd::spacing` says where white space is needed between two tokens.
+
 ## Test suites
 
 CI runs the suites of the N3 Community Group at a pinned commit:
@@ -185,4 +225,5 @@ also read byte by byte, and the shorter ones cut in two at every place, with the
 result.
 
 Every document of the three suites that the reader accepts, 1,411 in all, is also written
-and read again, with and without its prefixes, and says the same.
+and read again, with and without its prefixes, and says the same. For every document,
+`N3TokenReader` gives the same error as `N3Reader`, and its tokens make up the text.

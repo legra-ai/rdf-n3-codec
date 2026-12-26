@@ -18,6 +18,7 @@ use crate::{
 
 impl Parser {
     /// The start of a statement or a directive, or the end of the formula.
+    #[inline(always)]
     pub(super) fn statement(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
         match kind {
             Kind::CloseFormula => return self.end_properties(kind),

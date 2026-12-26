@@ -6,7 +6,7 @@ use super::{
     Emit, Parser,
     core::Step,
     emit::{After, Place},
-    frame::{Direction, Members, Role, Structure},
+    frame::{Direction, Members, Role, Structure, Subject},
     state::{State, VerbAfter},
 };
 use crate::{
@@ -21,6 +21,7 @@ use crate::{
 };
 
 impl Parser {
+    #[inline(always)]
     pub(super) fn item(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
         match kind {
             Kind::Iri | Kind::Name { .. } => self.push_iri(kind, bytes)?,
@@ -52,7 +53,7 @@ impl Parser {
             }
             Kind::OpenFormula => return self.open_formula(),
             Kind::OpenBracket => {
-                self.open(Structure::PropertyList)?;
+                self.open(Structure::PropertyList(Subject::Blank))?;
                 self.state = State::Bracket;
                 return Ok(Step::NEXT);
             }

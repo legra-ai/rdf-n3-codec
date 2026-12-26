@@ -143,6 +143,43 @@ completed the last item. Each has its text, its position, whether a token comes 
 on its line, and whether an empty line follows. What a comment belongs to is left to the
 caller. Without that option comments are skipped as they arrive, at any length.
 
+## Tokens
+
+`N3TokenReader` runs the same scanner and the same parser states as `N3Reader`. Where that
+one hands out the item of a step, this one hands out the token, and derives what it tells
+from the state before and after the step. So there is no second grammar, and `N3Reader`
+does nothing for tokens. The parser still expands names and holds the terms of open
+structures, because errors and limits depend on them.
+
+Most facts are known when the token is read. These need more:
+
+| Fact | How it is known |
+| --- | --- |
+| Whether the first term of a statement is a subject | It always is. What starts a statement and is no subject is a directive, which its word shows |
+| Whether `[` starts an IRI property list | The reader looks past white space and comments for the word `id` |
+| Whether an empty line follows a comment | The reader looks past white space, up to the end of the first empty line |
+| Whether a term starts a path | It is not told, as a formula of any size may come before the `!` or `^`. The operator says so: the term that ended just before it is the first of the path |
+
+What the reader looks past stays in memory, and may not be longer than a token. A comment
+may not be either. These are the only documents that `N3Reader` reads and
+`N3TokenReader` refuses, with `TokenLimit`.
+
+`Token::gap` says whether an empty line precedes a token. A comment tells what follows it,
+but the empty lines between statements without comments would be lost otherwise.
+
+`TokenEnd::spacing` says what must stand between two tokens. White space is needed
+
+- between a name, word, label or variable and a token whose first character a name may
+  have: `:a :b`, `a :b`, `:a -1`, `:a .5`. A period that ends a statement needs none;
+- between a period and such a token, as `:a.:b` is one name, and a digit may not follow a
+  period;
+- between `@en` or `@prefix` and a letter, digit or `-`;
+- between a number and a digit, `e`, `E` or a number that starts with a period;
+- between `""` and a string in `"`, and between `''` and one in `'`;
+- after `<=` and `<-`, unless `<`, `"` or `{` follows, as `<=:b>` is an IRI.
+
+A line break is needed after a comment.
+
 ## Limits
 
 The input buffer has 2 KiB by default, set with `with_memory_budget`, and grows only to

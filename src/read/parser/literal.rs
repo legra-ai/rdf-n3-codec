@@ -19,6 +19,7 @@ impl Parser {
         self.terms.push(Shape::Literal(Vocabulary::String))
     }
 
+    #[inline(always)]
     pub(super) fn after_string(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
         match kind {
             Kind::Datatype => {
@@ -38,6 +39,7 @@ impl Parser {
         }
     }
 
+    #[inline(always)]
     pub(super) fn datatype(&mut self, kind: Kind, bytes: &[u8]) -> Result<Step, ReadError> {
         let datatype = self.iri(kind, bytes)?;
         if [RDF_LANG_STRING, RDF_DIR_LANG_STRING].contains(&datatype.as_str()) {

@@ -34,6 +34,7 @@ pub(super) enum After {
 }
 
 impl After {
+    #[inline(always)]
     pub(super) fn apply(self, terms: &mut Terms) {
         match self {
             Self::Keep => {}
