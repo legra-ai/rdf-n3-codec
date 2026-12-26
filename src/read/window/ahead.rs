@@ -1,6 +1,6 @@
 //! The input after the front token, for facts that only it shows.
 
-use super::window::Window;
+use super::{unfinished::Unfinished, window::Window};
 use crate::{
     ReadError,
     read::{
@@ -21,6 +21,8 @@ pub(super) struct Ahead {
     comment: bool,
     /// How much of an incomplete token there is scanned.
     seen: usize,
+    /// The same, for a token that is scanned from its start again.
+    unfinished: Option<Unfinished>,
 }
 
 /// The token after the front token.
@@ -74,6 +76,12 @@ impl Window {
         if rest.first() != Some(&b'i') {
             return Ok(Some(Following::Other));
         }
+        if !self.ended
+            && rest.len() <= self.limit
+            && !Unfinished::is_worth_scanning(&mut self.ahead.unfinished, rest)
+        {
+            return Ok(None);
+        }
         Ok(
             match Scanner::new(rest, self.ended, Mode::default(), 0).scan() {
                 Scan::Token(Lexeme {
@@ -81,6 +89,7 @@ impl Window {
                     length,
                 }) if &rest[..length] == b"id" => Some(Following::Id),
                 Scan::More { .. } if rest.len() <= self.limit.saturating_add(Self::LOOKAHEAD) => {
+                    self.ahead.unfinished = Some(Unfinished::new(rest));
                     None
                 }
                 // The parser finds out what is wrong with it, if anything.
