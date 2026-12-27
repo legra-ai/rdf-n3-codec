@@ -72,3 +72,22 @@ async fn a_base_keeps_its_dot_segments() {
     let mut reader = N3Reader::new(declared.as_bytes(), LIMITS);
     assert_eq!(drain(&mut reader).await.0, expected);
 }
+
+/// What follows the last slash of the base is replaced before dot segments
+/// are removed (RFC 3986 section 5.2.3), so `..` there goes nowhere.
+#[tokio::test]
+async fn a_last_segment_of_dots_in_the_base_is_replaced() {
+    let base = "http://e.org/a/b/..";
+    let statements = "@prefix d: <z> . <x> <../x> <./y> . <> <#p> d: .";
+    let expected = [
+        "Written {0}: <http://e.org/a/b/x> <http://e.org/a/x> <http://e.org/a/b/y>".to_owned(),
+        format!("Written {{0}}: <{base}> <{base}#p> <http://e.org/a/b/z>"),
+    ];
+    let mut reader = N3Reader::new(statements.as_bytes(), LIMITS).with_base(iri(base));
+    let (items, error) = drain(&mut reader).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(items, expected);
+    let declared = format!("@base <{base}> . {statements}");
+    let mut reader = N3Reader::new(declared.as_bytes(), LIMITS);
+    assert_eq!(drain(&mut reader).await.0, expected);
+}
