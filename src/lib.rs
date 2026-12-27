@@ -5,6 +5,7 @@ mod error;
 mod generalized;
 mod item;
 mod options;
+mod ordinal;
 mod quantifiers;
 mod read;
 mod term;
@@ -18,6 +19,7 @@ pub use iri_namespace::ExpansionError;
 pub use item::{Item, Quantifier, Statement, StatementForm, StatementOrigin};
 pub use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
 pub use options::{Dialect, ImpliedBy, ReadLimits, RelativeIris, WriteLimits};
+pub use ordinal::StatementOrdinal;
 pub use rdf_structural_model::{BaseDirection, BlankNodeOrigin, DatatypeOrigin, DocumentPosition};
 pub use read::{Comment, N3Reader, N3TokenReader};
 pub use term::{

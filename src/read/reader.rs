@@ -17,6 +17,7 @@ use crate::{
     ReadError,
     item::Item,
     options::{Dialect, ImpliedBy, ReadLimits, ReadOptions},
+    ordinal::StatementOrdinal,
 };
 
 /// Reads an N3 document item by item from an [`AsyncRead`].
@@ -113,6 +114,21 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     #[must_use]
     pub const fn with_quantifier_limit(mut self, names: usize) -> Self {
         self.source.parser.options_mut().quantifiers = names;
+        self
+    }
+
+    /// How many bytes the text of the terms that open structures hold may take
+    /// together. More is [`ReadError::HeldTextLimit`].
+    ///
+    /// These are the subject and the verb of each statement that is still
+    /// open, in each other, and triple terms; names of `@forAll` and
+    /// `@forSome` may take as much again. The size of the document does not
+    /// matter, only how much of it is open at once. Without this the limit is
+    /// 32 times [`ReadLimits::token_bytes`], and at least 4 MiB. Set it before
+    /// the first pull; later it has no effect.
+    #[must_use]
+    pub const fn with_held_text_limit(mut self, bytes: NonZeroUsize) -> Self {
+        self.source.parser.options_mut().held = Some(bytes);
         self
     }
 
@@ -224,6 +240,42 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     pub fn item_position(&self) -> Option<DocumentPosition> {
         match self.source.phase {
             Phase::Reading => self.source.parser.item_position(),
+            Phase::Ready | Phase::Complete | Phase::Failed => None,
+        }
+    }
+
+    /// Which statement of the document the item is written in that
+    /// [`Self::lend_item`] returned last. When it changes, the statement before
+    /// has ended.
+    ///
+    /// `None` for a name that `@forAll` or `@forSome` declares for the whole
+    /// document, before the first item, after the last, and after an error.
+    ///
+    /// ```
+    /// use std::num::NonZeroUsize;
+    ///
+    /// use rdf_n3_codec::{N3Reader, ReadLimits, StatementOrdinal};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let document = "<urn:a> <urn:p> [ <urn:q> 1 ] , 2 . <urn:b> <urn:p> 3 .";
+    /// let limits = ReadLimits {
+    ///     token_bytes: NonZeroUsize::new(1 << 20).ok_or("zero")?,
+    ///     prefixes: 1_000,
+    /// };
+    /// let mut reader = N3Reader::new(document.as_bytes(), limits);
+    /// let mut ordinals = Vec::new();
+    /// while reader.lend_item().await?.is_some() {
+    ///     ordinals.extend(reader.statement_ordinal().map(StatementOrdinal::get));
+    /// }
+    /// assert_eq!(ordinals, [0, 0, 0, 1]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub const fn statement_ordinal(&self) -> Option<StatementOrdinal> {
+        match self.source.phase {
+            Phase::Reading => self.source.parser.statement_ordinal(),
             Phase::Ready | Phase::Complete | Phase::Failed => None,
         }
     }

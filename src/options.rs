@@ -72,6 +72,8 @@ pub(crate) struct ReadOptions {
     pub(crate) implied_default_prefix: bool,
     pub(crate) nesting: usize,
     pub(crate) quantifiers: usize,
+    /// The most text of held terms, if the caller chose it.
+    pub(crate) held: Option<NonZeroUsize>,
     /// Whether to keep track of where items are written.
     pub(crate) positions: bool,
 }
@@ -92,6 +94,7 @@ impl ReadOptions {
             implied_default_prefix: true,
             nesting: Self::NESTING,
             quantifiers: Self::QUANTIFIERS,
+            held: None,
             positions: false,
         }
     }
@@ -102,8 +105,13 @@ impl ReadOptions {
 
     /// The most text that the terms of open structures may take.
     pub(crate) fn held_bytes(&self) -> usize {
-        self.token_bytes()
-            .saturating_mul(Self::HELD_TOKENS)
-            .max(Self::HELD_BYTES)
+        self.held.map_or_else(
+            || {
+                self.token_bytes()
+                    .saturating_mul(Self::HELD_TOKENS)
+                    .max(Self::HELD_BYTES)
+            },
+            NonZeroUsize::get,
+        )
     }
 }

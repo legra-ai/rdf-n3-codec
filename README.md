@@ -72,6 +72,10 @@ It prints:
 {0}: {1} <http://www.w3.org/2000/10/swap/log#implies> {2}
 ```
 
+`N3Reader::statement_ordinal` says which statement of the document an item is written in,
+and so where one ends: formulas and unlabelled blank nodes of an earlier one do not come
+again. `with_held_text_limit` bounds the text that open statements hold.
+
 Items borrow from the reader until the next pull. `Statement::to_generalized` makes an
 owned triple of
 [rdf-structural-model](https://crates.io/crates/rdf-structural-model).

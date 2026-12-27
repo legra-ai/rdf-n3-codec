@@ -159,6 +159,17 @@ looked up, so each byte is counted once. Without that option it keeps nothing.
 A byte order mark is skipped only as the first three bytes of the document. It counts in
 positions, which are those in the source.
 
+## Where a statement ends
+
+`statement_ordinal` numbers the statements directly in the document. It changes when an
+item of the next statement arrives. After that, formulas and unlabelled blank nodes of
+earlier statements do not come again, so a program that gives each its own identity can
+forget them. Labelled blank nodes, and the names of `@forAll` and `@forSome`, can come
+again.
+
+A formula belongs to the statement that it is written in, with all that it contains: its
+statements have no numbers of their own.
+
 ## Comments
 
 With `with_comments`, `take_comments` hands over the comments up to the token that
@@ -230,7 +241,7 @@ hold a longer token.
 | Declared prefixes | set by the caller | `PrefixLimit` |
 | Open formulas, lists, property lists, triples and annotations | 10,000 | `NestingLimit` |
 | Triple terms in one another | 128, fixed | `NestingLimit` |
-| Text of terms held for open structures | 4 MiB, or 32 tokens if that is more | `HeldTextLimit` |
+| Text of terms held for open structures | 4 MiB, or 32 tokens if that is more; `with_held_text_limit` | `HeldTextLimit` |
 | Quantified names in scope | 10,000 | `QuantifierLimit` |
 | Words that `@keywords` lists | 64 | `KeywordLimit` |
 | Comments that the caller has not taken | set by the caller | `CommentLimit` |
