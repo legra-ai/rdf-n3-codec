@@ -1,5 +1,7 @@
 //! The public reader of tokens.
 
+use std::num::NonZeroUsize;
+
 use iri_namespace::PrefixMap;
 use iri_rfc3987::Iri;
 use memory_budget::reader::{MemoryBudget, MemoryBudgetError};
@@ -167,6 +169,14 @@ impl<R: AsyncRead + Unpin> N3TokenReader<R> {
     #[must_use]
     pub const fn with_quantifier_limit(mut self, names: usize) -> Self {
         self.source.parser.options_mut().quantifiers = names;
+        self
+    }
+
+    /// The same as
+    /// [`N3Reader::with_held_text_limit`](crate::N3Reader::with_held_text_limit).
+    #[must_use]
+    pub const fn with_held_text_limit(mut self, bytes: NonZeroUsize) -> Self {
+        self.source.parser.options_mut().held = Some(bytes);
         self
     }
 

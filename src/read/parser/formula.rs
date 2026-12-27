@@ -44,6 +44,9 @@ impl Parser {
             }
             _ => {}
         }
+        if self.outer.is_empty() {
+            self.statements += 1;
+        }
         self.expect_item(Role::Subject);
         Ok(Step::AGAIN)
     }

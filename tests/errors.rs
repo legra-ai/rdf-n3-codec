@@ -4,7 +4,7 @@ mod support;
 
 use std::num::NonZeroUsize;
 
-use rdf_n3_codec::{Dialect, Item, MemoryBudget, N3Reader, ReadError, ReadLimits};
+use rdf_n3_codec::{Dialect, Item, MemoryBudget, N3Reader, N3TokenReader, ReadError, ReadLimits};
 use support::{LIMITS, drain, error};
 
 #[tokio::test]
@@ -218,6 +218,66 @@ async fn held_text_is_limited() {
         "{error:?}"
     );
     assert_eq!(items.len(), 31);
+}
+
+#[tokio::test]
+async fn the_limit_on_held_text_can_be_chosen() {
+    let held = |bytes| NonZeroUsize::new(bytes).unwrap();
+    // Two open statements hold `urn:s` and `urn:p` each: 20 bytes. The object
+    // makes 25.
+    let document = "<urn:s> <urn:p> { <urn:s> <urn:p> <urn:o> } .";
+    for (limit, refused) in [(25, false), (24, true)] {
+        let mut reader =
+            N3Reader::new(document.as_bytes(), LIMITS).with_held_text_limit(held(limit));
+        let (_, error) = drain(&mut reader).await;
+        match error {
+            None => assert!(!refused, "{limit}"),
+            Some(ReadError::HeldTextLimit { limit: told }) => {
+                assert!(refused, "{limit}");
+                assert_eq!(told, limit);
+                assert!(reader.error_position().is_some());
+            }
+            Some(error) => panic!("{error:?}"),
+        }
+
+        let mut reader =
+            N3TokenReader::new(document.as_bytes(), LIMITS).with_held_text_limit(held(limit));
+        let error = loop {
+            match reader.lend_token().await {
+                Ok(Some(_)) => {}
+                Ok(None) => break None,
+                Err(error) => break Some(error),
+            }
+        };
+        assert_eq!(
+            matches!(error, Some(ReadError::HeldTextLimit { .. })),
+            refused,
+            "{limit}: {error:?}"
+        );
+    }
+}
+
+/// The limit is on what is open at once, not on the document.
+#[tokio::test]
+async fn statements_that_ended_hold_no_text() {
+    let document = "<urn:s> <urn:p> { <urn:s> <urn:p> <urn:o> } .\n".repeat(1_000);
+    let mut reader = N3Reader::new(document.as_bytes(), LIMITS)
+        .with_held_text_limit(NonZeroUsize::new(25).unwrap());
+    let (items, error) = drain(&mut reader).await;
+    assert!(error.is_none(), "{error:?}");
+    assert_eq!(items.len(), 4_000);
+}
+
+#[tokio::test]
+async fn the_chosen_limit_holds_for_quantified_names() {
+    let mut reader = N3Reader::new("@forAll <urn:a>, <urn:b> .".as_bytes(), LIMITS)
+        .with_held_text_limit(NonZeroUsize::new(9).unwrap());
+    let (items, error) = drain(&mut reader).await;
+    assert!(
+        matches!(error, Some(ReadError::HeldTextLimit { limit: 9 })),
+        "{error:?}"
+    );
+    assert_eq!(items.len(), 1);
 }
 
 #[tokio::test]

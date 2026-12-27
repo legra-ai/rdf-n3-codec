@@ -95,6 +95,10 @@ impl Terms {
         }
     }
 
+    pub(super) const fn limit(&mut self, limit: usize) {
+        self.limit = limit;
+    }
+
     pub(super) const fn len(&self) -> usize {
         self.terms.len()
     }

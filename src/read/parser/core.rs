@@ -14,6 +14,7 @@ use crate::{
     ReadError,
     item::Item,
     options::{Dialect, ReadOptions},
+    ordinal::StatementOrdinal,
     quantifiers::Quantifiers,
     read::{keywords::Keywords, names::Names, terms::Terms},
     term::FormulaId,
@@ -40,6 +41,8 @@ pub(in crate::read) struct Parser {
     pub(super) label: String,
     /// The language tag that was read last.
     pub(super) language: Option<Arc<LanguageTag>>,
+    /// The statements directly in the document that have begun.
+    pub(super) statements: u64,
     /// Where items are written, if the caller wants to know.
     pub(super) places: Option<Box<Places>>,
 }
@@ -79,6 +82,7 @@ impl Parser {
             quantifiers: Quantifiers::new(options.quantifiers, options.held_bytes()),
             label: String::new(),
             language: None,
+            statements: 0,
             places: None,
             options,
         }
@@ -98,12 +102,27 @@ impl Parser {
 
     /// Prepares for the first token, once the options are final.
     pub(in crate::read) fn begin(&mut self) -> Result<(), ReadError> {
+        let held = self.options.held_bytes();
+        self.terms.limit(held);
         self.quantifiers.limit(self.options.quantifiers);
+        self.quantifiers.limit_bytes(held);
         self.places = self.options.positions.then(|| Box::new(Places::new()));
         if self.options.implied_default_prefix {
             self.names.imply_default_prefix()?;
         }
         Ok(())
+    }
+
+    /// The statement of the document that the item found last is written in. A
+    /// name that the document itself quantifies is in none.
+    pub(in crate::read) const fn statement_ordinal(&self) -> Option<StatementOrdinal> {
+        if self.outer.is_empty() && matches!(self.state, State::Directive(_)) {
+            return None;
+        }
+        match self.statements.checked_sub(1) {
+            Some(index) => Some(StatementOrdinal::new(index)),
+            None => None,
+        }
     }
 
     /// The item that `emit` stands for.

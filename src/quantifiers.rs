@@ -46,6 +46,10 @@ impl Quantifiers {
         self.limit = limit;
     }
 
+    pub(crate) const fn limit_bytes(&mut self, limit: usize) {
+        self.byte_limit = limit;
+    }
+
     #[inline(always)]
     pub(crate) fn get(&self, name: &str) -> Option<(VariableKind, FormulaId)> {
         if self.declared.is_empty() {
