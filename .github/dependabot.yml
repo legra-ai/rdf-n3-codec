@@ -21,6 +21,18 @@ updates:
     allow:
       - dependency-type: all
     groups:
+      # Without update-types: a new 0.0.x version is no minor or patch update.
+      own-crates:
+        applies-to: version-updates
+        patterns:
+          - async-fs-io
+          - iri-namespace
+          - iri-rfc3987
+          - memory-budget
+          - rdf-structural-model
+          - rdf-turtle-codec
+          - rdf-winnow
+          - rhusky
       compatible:
         update-types: [minor, patch]
         patterns: ['*']

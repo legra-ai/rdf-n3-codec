@@ -21,14 +21,9 @@ pub(super) struct Unbased {
     /// The same at the declaration of each prefix that is relative.
     // bounded: `ReadLimits::prefixes`.
     declared: BTreeMap<String, u64>,
-    /// Whether the empty prefix needs no declaration.
-    pub(super) implied: bool,
 }
 
 impl Unbased {
-    /// What the empty prefix stands for while the document declares none.
-    const IMPLIED: &'static str = "#";
-
     pub(super) fn new() -> Self {
         let mut stand_in = PrefixMap::new(RedeclarationPolicy::Replace);
         stand_in.set_base(Some(Iri::<String>::known("n3:/")));
@@ -36,7 +31,6 @@ impl Unbased {
             stand_in,
             bases: 0,
             declared: BTreeMap::new(),
-            implied: false,
         }
     }
 
@@ -59,7 +53,7 @@ impl Unbased {
         self.bases += 1;
     }
 
-    /// A reference that a declaration writes here.
+    /// A reference that is written here.
     pub(super) const fn here<'a>(&self, reference: &'a str) -> Namespace<'a> {
         Namespace::Relative(RelativeNamespace {
             reference,
@@ -71,13 +65,5 @@ impl Unbased {
     pub(super) fn declared<'a>(&self, label: &str, reference: &'a str) -> Option<Namespace<'a>> {
         let bases = *self.declared.get(label)?;
         Some(Namespace::Relative(RelativeNamespace { reference, bases }))
-    }
-
-    /// What a label without a declaration stands for.
-    pub(super) fn implied(&self, label: &str) -> Option<Namespace<'static>> {
-        (self.implied && label.is_empty()).then_some(Namespace::Relative(RelativeNamespace {
-            reference: Self::IMPLIED,
-            bases: 0,
-        }))
     }
 }

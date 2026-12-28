@@ -197,3 +197,21 @@ async fn statements_with_formulas_and_lists_are_annotated() {
     ])
     .await;
 }
+
+/// The writer writes no base, and no name with a prefix that is not declared:
+/// not even the empty one that the document used without a declaration.
+#[tokio::test]
+async fn an_undeclared_empty_prefix_is_written_in_full() {
+    let document = "@base <http://a.org/x> . @prefix e: <e#> . :s e:p :o .
+                    @base <y> . :s e:p { :s e:p :o } .";
+    let mut reader = N3Reader::new(document.as_bytes(), LIMITS);
+    while reader.lend_item().await.unwrap().is_some() {}
+    let known = reader.prefixes().clone();
+    assert!(known.base().is_some() && known.get("").is_none());
+    let body = "<http://a.org/x#s> e:p <http://a.org/x#o> .\n\
+                <http://a.org/y#s> e:p { <http://a.org/y#s> e:p <http://a.org/y#o> . } .\n";
+    let mut reader = N3Reader::new(document.as_bytes(), LIMITS);
+    let writer = N3Writer::new(Vec::new(), WRITE_LIMITS).with_declared_prefixes(&known);
+    let text = String::from_utf8(copy(&mut reader, writer).await.unwrap()).unwrap();
+    assert_eq!(text, body);
+}

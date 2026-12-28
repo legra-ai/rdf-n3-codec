@@ -334,3 +334,18 @@ async fn a_statement_arrives_before_the_input_goes_on() {
     assert!(matches!(reader.lend_item().await, Ok(None)));
     assert!(matches!(reader.lend_item().await, Ok(None)));
 }
+
+/// The error shows the name as it is expanded, without its escapes.
+#[tokio::test]
+async fn a_name_that_makes_no_iri_is_shown_expanded() {
+    let expanded = "\"http://ex.org/doc#zzz_%_zzz\"";
+    for document in [
+        "@prefix : <http://ex.org/doc#> . :zzz_\\%_zzz a 1 .",
+        "@prefix e: <http://ex.org/doc#> . 1 a e:zzz\\_\\%_zzz .",
+        "@base <http://ex.org/doc> . :zzz_\\%_zzz a 1 .",
+    ] {
+        let error = error(document).await;
+        assert!(matches!(error, ReadError::Name(_)), "{error:?}");
+        assert!(error.to_string().contains(expanded), "{error}");
+    }
+}

@@ -10,7 +10,10 @@ use crate::{ReadError, term::IriView, token::Namespace};
 #[derive(Debug)]
 pub(crate) struct Names {
     prefixes: PrefixMap,
-    /// The namespace of the empty prefix while the document declares none.
+    /// Whether the empty prefix needs no declaration.
+    implies: bool,
+    /// What it then stands for: [`Self::IMPLIED`] at the base in force. `None`
+    /// if there is no base.
     implied: Option<Iri<String>>,
     /// Set if relative IRIs without a base are kept.
     unbased: Option<Box<Unbased>>,
@@ -19,9 +22,14 @@ pub(crate) struct Names {
 }
 
 impl Names {
+    /// The reference that the empty prefix stands for while the document
+    /// declares none.
+    const IMPLIED: &'static str = "#";
+
     pub(super) fn new(prefix_limit: usize, iri_limit: usize) -> Self {
         Self {
             prefixes: PrefixMap::new(RedeclarationPolicy::Replace),
+            implies: false,
             implied: None,
             unbased: None,
             prefix_limit,
@@ -42,12 +50,17 @@ impl Names {
         self.unbased = keep.then(|| Box::new(Unbased::new()));
     }
 
-    /// Gives the empty prefix the namespace that the base and `#` make.
+    /// Gives the empty prefix a namespace without a declaration: `:x` is then
+    /// `<#x>` at the same place.
     pub(super) fn imply_default_prefix(&mut self) -> Result<(), ReadError> {
-        if self.prefixes.base().is_some() {
-            self.implied = Some(self.prefixes.resolve("#")?);
-        } else if let Some(unbased) = &mut self.unbased {
-            unbased.implied = true;
+        self.implies = true;
+        self.follow_base()
+    }
+
+    /// Resolves the implied namespace once for each base, not for each name.
+    fn follow_base(&mut self) -> Result<(), ReadError> {
+        if self.implies && self.prefixes.base().is_some() {
+            self.implied = Some(self.prefixes.resolve(Self::IMPLIED)?);
         }
         Ok(())
     }
@@ -77,6 +90,7 @@ impl Names {
         let base = self.declared(text)?;
         if let Some(base) = base.as_iri() {
             self.set_base(base.to_owned());
+            self.follow_base()?;
         } else if let Some(unbased) = &mut self.unbased {
             unbased.rebase();
         }
@@ -145,21 +159,18 @@ impl Names {
         let unbased = self.unbased.as_deref()?;
         match self.prefixes.get(prefix) {
             Some(binding) => unbased.declared(prefix, binding.namespace().as_str()),
-            None => unbased.implied(prefix),
+            None if self.implies && prefix.is_empty() => Some(unbased.here(Self::IMPLIED)),
+            None => None,
         }
     }
 
     /// The same if that is an absolute IRI.
     fn namespace(&self, prefix: &str) -> Option<Iri<&str>> {
-        self.prefixes
-            .get(prefix)
-            .and_then(|binding| binding.namespace().as_iri())
-            .or_else(|| {
-                self.implied
-                    .as_ref()
-                    .filter(|_| prefix.is_empty())
-                    .map(Iri::borrow)
-            })
+        match self.prefixes.get(prefix) {
+            Some(binding) => binding.namespace().as_iri(),
+            None if prefix.is_empty() => self.implied.as_ref().map(Iri::borrow),
+            None => None,
+        }
     }
 
     /// The IRI for `prefix:local`, a name that the scanner accepted, in
@@ -192,18 +203,28 @@ impl Names {
         local: &str,
         buffer: String,
     ) -> Result<Iri<String>, ReadError> {
-        let expanded = if memchr::memchr(b'\\', local.as_bytes()).is_some() {
+        if memchr::memchr(b'\\', local.as_bytes()).is_some() {
             let suffix = LocalGrammar::PnLocal
                 .unescape(local)
                 .map_err(ExpansionError::from)?;
-            namespace.with_suffix_in(suffix.as_str(), buffer)
+            self.join(namespace, suffix.as_str(), buffer)
         } else {
-            namespace.with_suffix_in(local, buffer)
-        };
-        match expanded {
+            self.join(namespace, local, buffer)
+        }
+    }
+
+    /// The IRI that `namespace` and `suffix`, which has no escapes, make.
+    #[inline(always)]
+    fn join(
+        &self,
+        namespace: Iri<&str>,
+        suffix: &str,
+        buffer: String,
+    ) -> Result<Iri<String>, ReadError> {
+        match namespace.with_suffix_in(suffix, buffer) {
             Ok(iri) => self.check(iri),
             Err(_) => Err(ExpansionError::InvalidIri {
-                text: format!("{}{local}", namespace.as_str()),
+                text: format!("{}{suffix}", namespace.as_str()),
             }
             .into()),
         }
