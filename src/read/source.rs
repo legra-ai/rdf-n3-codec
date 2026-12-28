@@ -86,7 +86,7 @@ impl<R: AsyncRead + Unpin> Source<R> {
             Phase::Complete => return Ok(None),
             Phase::Failed => return Err(ReadError::Stopped),
             Phase::Ready => {
-                self.parser.begin()?;
+                self.parser.begin();
                 self.phase = Phase::Reading;
             }
             Phase::Reading => {}

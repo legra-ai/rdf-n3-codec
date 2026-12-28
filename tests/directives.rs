@@ -54,6 +54,25 @@ async fn the_empty_prefix_without_a_declaration() {
     assert!(matches!(error(":a :b :c .").await, ReadError::Name(_)));
 }
 
+#[tokio::test]
+async fn the_empty_prefix_follows_every_kind_of_base() {
+    for (base, namespace) in [
+        ("http://b.example", "http://b.example#"),
+        ("http://b.example/d?q#old", "http://b.example/d?q#"),
+        ("urn:example:d", "urn:example:d#"),
+        ("mailto:a@b.example", "mailto:a@b.example#"),
+        ("file:///d/e.n3", "file:///d/e.n3#"),
+    ] {
+        let given = cut(":a :b :c .", Some(base)).await;
+        let declared = cut(&format!("@base <{base}> . :a :b :c ."), None).await;
+        let expected = format!("Written {{0}}: <{namespace}a> <{namespace}b> <{namespace}c>");
+        for (items, error) in [given, declared] {
+            assert!(error.is_none(), "{base}: {error:?}");
+            assert_eq!(items, [expected.as_str()], "{base}");
+        }
+    }
+}
+
 /// The items of `document`, however it is cut.
 async fn cut(document: &str, base: Option<&str>) -> (Vec<String>, Option<ReadError>) {
     let mut results = Vec::new();
