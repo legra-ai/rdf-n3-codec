@@ -1,5 +1,7 @@
 //! Prefixes, the base, and the IRIs that names and references stand for.
 
+use std::sync::OnceLock;
+
 use iri_namespace::{ExpansionError, LocalGrammar, PrefixLabel, PrefixMap, RedeclarationPolicy};
 use iri_rfc3987::{Iri, IriRef};
 
@@ -12,9 +14,9 @@ pub(crate) struct Names {
     prefixes: PrefixMap,
     /// Whether the empty prefix needs no declaration.
     implies: bool,
-    /// What it then stands for: [`Self::IMPLIED`] at the base in force. `None`
-    /// if there is no base.
-    implied: Option<Iri<String>>,
+    /// What it then stands for: [`Self::IMPLIED`] at the base in force. Found
+    /// when a name first needs it, because most documents have none.
+    implied: OnceLock<Option<Iri<String>>>,
     /// Set if relative IRIs without a base are kept.
     unbased: Option<Box<Unbased>>,
     prefix_limit: usize,
@@ -30,7 +32,7 @@ impl Names {
         Self {
             prefixes: PrefixMap::new(RedeclarationPolicy::Replace),
             implies: false,
-            implied: None,
+            implied: OnceLock::new(),
             unbased: None,
             prefix_limit,
             iri_limit,
@@ -42,6 +44,7 @@ impl Names {
     }
 
     pub(super) fn set_base(&mut self, base: Iri<String>) {
+        self.implied = OnceLock::new();
         self.prefixes.set_base(Some(base));
     }
 
@@ -52,17 +55,21 @@ impl Names {
 
     /// Gives the empty prefix a namespace without a declaration: `:x` is then
     /// `<#x>` at the same place.
-    pub(super) fn imply_default_prefix(&mut self) -> Result<(), ReadError> {
+    pub(super) const fn imply_default_prefix(&mut self) {
         self.implies = true;
-        self.follow_base()
     }
 
-    /// Resolves the implied namespace once for each base, not for each name.
-    fn follow_base(&mut self) -> Result<(), ReadError> {
-        if self.implies && self.prefixes.base().is_some() {
-            self.implied = Some(self.prefixes.resolve(Self::IMPLIED)?);
+    /// The implied namespace, resolved once for each base, not for each name.
+    /// `None` if there is no base.
+    fn implied(&self) -> Option<Iri<&str>> {
+        if !self.implies || self.prefixes.base().is_none() {
+            return None;
         }
-        Ok(())
+        // A fragment resolves against every absolute IRI.
+        self.implied
+            .get_or_init(|| self.prefixes.resolve(Self::IMPLIED).ok())
+            .as_ref()
+            .map(Iri::borrow)
     }
 
     /// Declares `label` for the reference `text`, which is between angle
@@ -90,7 +97,6 @@ impl Names {
         let base = self.declared(text)?;
         if let Some(base) = base.as_iri() {
             self.set_base(base.to_owned());
-            self.follow_base()?;
         } else if let Some(unbased) = &mut self.unbased {
             unbased.rebase();
         }
@@ -168,7 +174,7 @@ impl Names {
     fn namespace(&self, prefix: &str) -> Option<Iri<&str>> {
         match self.prefixes.get(prefix) {
             Some(binding) => binding.namespace().as_iri(),
-            None if prefix.is_empty() => self.implied.as_ref().map(Iri::borrow),
+            None if prefix.is_empty() => self.implied(),
             None => None,
         }
     }

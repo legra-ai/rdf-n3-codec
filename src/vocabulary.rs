@@ -1,5 +1,7 @@
 //! The IRIs that N3 syntax stands for.
 
+use std::sync::LazyLock;
+
 use iri_rfc3987::{Iri, IriParseError};
 
 /// An IRI that the syntax implies.
@@ -68,7 +70,14 @@ impl VocabularyIris {
         Vocabulary::Double,
     ];
 
-    pub(crate) fn new() -> Self {
+    /// The table that all readers use. It holds only constants. Parsing them
+    /// for every reader costs more than reading a small document.
+    pub(crate) fn shared() -> &'static Self {
+        static SHARED: LazyLock<VocabularyIris> = LazyLock::new(VocabularyIris::new);
+        &SHARED
+    }
+
+    fn new() -> Self {
         Self(Self::ALL.map(|iri| Self::parse(iri.as_str())))
     }
 
@@ -88,7 +97,7 @@ mod tests {
 
     #[test]
     fn the_table_is_in_order() {
-        let table = VocabularyIris::new();
+        let table = VocabularyIris::shared();
         for iri in VocabularyIris::ALL {
             assert_eq!(table.get(iri).as_str(), iri.as_str());
         }

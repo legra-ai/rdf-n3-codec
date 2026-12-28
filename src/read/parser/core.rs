@@ -101,16 +101,15 @@ impl Parser {
     }
 
     /// Prepares for the first token, once the options are final.
-    pub(in crate::read) fn begin(&mut self) -> Result<(), ReadError> {
+    pub(in crate::read) fn begin(&mut self) {
         let held = self.options.held_bytes();
         self.terms.limit(held);
         self.quantifiers.limit(self.options.quantifiers);
         self.quantifiers.limit_bytes(held);
         self.places = self.options.positions.then(|| Box::new(Places::new()));
         if self.options.implied_default_prefix {
-            self.names.imply_default_prefix()?;
+            self.names.imply_default_prefix();
         }
-        Ok(())
     }
 
     /// The statement of the document that the item found last is written in. A

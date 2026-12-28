@@ -67,7 +67,7 @@ pub(super) struct Terms {
     folded: Vec<usize>,
     /// Buffers for the next IRIs.
     spare: Vec<String>,
-    vocabulary: VocabularyIris,
+    vocabulary: &'static VocabularyIris,
     /// The most bytes of text and IRIs.
     limit: usize,
     /// How many blank nodes without a label there are so far.
@@ -89,7 +89,7 @@ impl Terms {
             parts: Vec::new(),
             folded: Vec::new(),
             spare: Vec::new(),
-            vocabulary: VocabularyIris::new(),
+            vocabulary: VocabularyIris::shared(),
             limit,
             anonymous: 0,
         }
