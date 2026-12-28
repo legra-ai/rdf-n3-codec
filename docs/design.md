@@ -48,9 +48,16 @@ Two rules need a choice:
 
 - `:a <= :b` is `:a log:impliedBy :b` in the current specification. Older tools read
   `:b log:implies :a`: `with_implied_by(ImpliedBy::ReversedImplies)`.
-- `:x` without a declared empty prefix is the base IRI, `#` and `x`, if the caller
-  gave a base. The specification does not say so, but its test suite and older
-  tools do. `with_implied_default_prefix(false)` makes it an error.
+- `:x` without a declared empty prefix is `<#x>` at the same place, and so is `x` after
+  `@keywords`. It follows the base: the one that the caller gave, and after each `@base`
+  or `BASE` that one. A base that a formula declares stays in force after the formula, for
+  `:x` as for `<#x>`. Where no base is in force, `:x` is an error. The specification does
+  not say any of this, but its test suite uses such names, and RDFLib 7.6.0 follows the
+  base in the same way. `with_implied_default_prefix(false)` makes them an error.
+
+  There is one difference from RDFLib. After `@base <http://a.org/x#f> .`, `:s` is
+  `http://a.org/x#s` here, because a reference replaces the fragment of its base (RFC 3986,
+  section 5.2). RDFLib gives `http://a.org/x#f#s`, which is not an IRI.
 
 ## Items
 

@@ -6,7 +6,7 @@ use rdf_n3_codec::{
     MemoryBudget, N3Reader, N3TokenReader, Namespace, ReadError, RelativeIris, Spacing, TokenEnd,
     TokenKind,
 };
-use support::{LIMITS, Pieces, drain, iri, manifest::Manifest};
+use support::{LIMITS, Pieces, drain, iri, manifest::Manifest, random::Random};
 
 /// Each token that has a namespace, and the error.
 async fn names(document: &str, relative: RelativeIris) -> (Vec<String>, Option<ReadError>) {
@@ -117,11 +117,11 @@ async fn relative_iris_are_kept_as_written() {
             ":z 0<#>",
             "a:x 0<#>",
             "b:x <urn:b:>",
-            ":x 0<#>",
+            ":x 1<#>",
             "c: 1<#>",
             "c:x 1<#>",
             "a:x 0<#>",
-            ":x 0<#>",
+            ":x <http://e/#>",
             "c:x 1<#>",
             "c: <http://e/#>",
             "c:x <http://e/#>",
@@ -129,6 +129,101 @@ async fn relative_iris_are_kept_as_written() {
     );
     let (_, error) = names("@prefix a: <#> .", RelativeIris::Refused).await;
     assert!(matches!(error, Some(ReadError::RelativeIri { .. })));
+}
+
+/// The empty prefix without a declaration has the namespace that `<#>` would
+/// give it at that place.
+#[tokio::test]
+async fn an_undeclared_empty_prefix_follows_the_base() {
+    use RelativeIris::{Kept, Refused};
+    for (relative, document, expected) in [
+        (
+            Refused,
+            "@base <http://a/x> . :s a 1 . @base <y#f> . :s a 1 . BASE <urn:z> :s a 1 .",
+            vec![":s <http://a/x#>", ":s <http://a/y#>", ":s <urn:z#>"],
+        ),
+        (
+            Refused,
+            "@base <http://a/x> . @keywords a . s a 1 . @base <y> . s a 1 .",
+            vec!["s <http://a/x#>", "s <http://a/y#>"],
+        ),
+        (
+            Kept,
+            ":s a 1 . @base <d/> . :s a 1 . @base <e/> . @keywords a . s a 1 .
+             @base <http://a/x> . :s a 1 . s a 1 . @base <y> . :s a 1 .",
+            vec![
+                ":s 0<#>",
+                ":s 1<#>",
+                "s 2<#>",
+                ":s <http://a/x#>",
+                "s <http://a/x#>",
+                ":s <http://a/y#>",
+            ],
+        ),
+        (
+            Kept,
+            "@prefix : <n#> . @base <http://a/x> . :s a 1 . @prefix : <n#> . :s a 1 .",
+            vec![": 0<n#>", ":s 0<n#>", ": <http://a/n#>", ":s <http://a/n#>"],
+        ),
+    ] {
+        let (told, error) = names(document, relative).await;
+        assert!(error.is_none(), "{document}: {error:?}");
+        assert_eq!(told, expected, "{document}");
+    }
+}
+
+/// A name with the empty prefix is the reference `<#…>` at that place, however
+/// the document mixes bases, formulas and both ways to write a base.
+#[tokio::test]
+async fn an_undeclared_empty_prefix_is_the_same_as_a_fragment() {
+    let mut random = Random::new(11);
+    for _ in 0..500 {
+        let (mut names, mut references) = (String::new(), String::new());
+        let mut open = 0;
+        for _ in 0..12 {
+            let both = match random.below(6) {
+                0 => {
+                    let base = random.pick(&["http://b.example/x/y", "z#f", "../w", "?q", "/"]);
+                    if random.below(2) == 0 {
+                        format!("@base <{base}> .\n")
+                    } else {
+                        format!("BASE <{base}>\n")
+                    }
+                }
+                1 => {
+                    open += 1;
+                    "{ ".to_owned()
+                }
+                2 if open > 0 => {
+                    open -= 1;
+                    "} a 1 .\n".to_owned()
+                }
+                _ => {
+                    names += ":s :p :o .\n";
+                    references += "<#s> <#p> <#o> .\n";
+                    continue;
+                }
+            };
+            names += &both;
+            references += &both;
+        }
+        let end = "} a 1 . ".repeat(open);
+        names += &end;
+        references += &end;
+        let mut results = Vec::new();
+        for document in [&names, &references] {
+            for piece in [1, 7, 4096] {
+                let mut reader = N3Reader::new(Pieces::of(document.as_bytes(), piece), LIMITS)
+                    .with_base(iri("http://a.example/d"));
+                let (items, error) = drain(&mut reader).await;
+                assert!(error.is_none(), "{document}: {error:?}");
+                results.push(items);
+            }
+        }
+        for other in &results[1..] {
+            assert_eq!(*other, results[0], "{names}");
+        }
+    }
 }
 
 #[tokio::test]

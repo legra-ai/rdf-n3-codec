@@ -72,6 +72,7 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     }
 
     /// Resolves relative IRIs against `base` until the document sets its own.
+    /// Call it before the first pull.
     #[must_use]
     pub fn with_base(mut self, base: Iri<String>) -> Self {
         self.source.parser.names_mut().set_base(base);
@@ -92,10 +93,14 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
         self
     }
 
-    /// Whether `:x` without a declared empty prefix is the IRI made of the
-    /// base given to [`Self::with_base`], `#` and `x`. On by default: the test
-    /// suite, cwm and RDFLib expect it. Without it, and without a base, the
-    /// name is an error, as for any other prefix.
+    /// Whether `:x` without a declared empty prefix is `<#x>` at the same
+    /// place. It follows the base: the one given to [`Self::with_base`], and
+    /// from each `@base` or `BASE` on, that one, also if a formula declares
+    /// it. The same holds for names without a colon after `@keywords`.
+    ///
+    /// On by default: the test suite, cwm and RDFLib expect it. Where no base
+    /// is in force, or without this, the name is an error, as for any other
+    /// prefix.
     #[must_use]
     pub const fn with_implied_default_prefix(mut self, implied: bool) -> Self {
         self.source.parser.options_mut().implied_default_prefix = implied;
