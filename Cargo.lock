@@ -198,6 +198,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "owl-structural-model"
+version = "2.3.54"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d181c2fcbbc8ffc27812afb1c4aab55b1ee87ca8a5dd1ac914134117e2528611"
+dependencies = [
+ "futures-core",
+ "iri-rfc3987",
+ "rdf-structural-model",
+ "rhusky",
+ "serde",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "oxilangtag"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -293,6 +308,7 @@ dependencies = [
  "iri-rfc3987",
  "memchr",
  "memory-budget",
+ "owl-structural-model",
  "oxrdf",
  "oxttl",
  "rdf-structural-model",

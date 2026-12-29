@@ -14,11 +14,16 @@ include = ["/src", "/tests", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICEN
 [package.metadata.docs.rs]
 all-features = true
 
+[features]
+# `N3Format`: Notation3 for a program that takes any ontology format.
+format = ["dep:owl-structural-model"]
+
 [dependencies]
 iri-namespace = "0.2.48"
 iri-rfc3987 = "0.3.31"
 memchr = "2"
 memory-budget = { version = "0.1.35", default-features = false }
+owl-structural-model = { version = "2.3.54", features = ["format"], optional = true }
 rdf-structural-model = "0.7.40"
 rdf-winnow = "0.1.7"
 tokio = { version = "1", features = ["io-util"] }
