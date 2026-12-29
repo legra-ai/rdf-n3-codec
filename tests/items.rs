@@ -343,7 +343,8 @@ async fn blank_nodes_belong_to_their_formula() {
             other => format!("{other:?}"),
         })
         .collect();
-    assert_eq!(labels, ["{1}x", "{1}[]1", "x", "{1}"]);
+    // `{1}x` in hexadecimal, since no RDF syntax can write a brace.
+    assert_eq!(labels, ["_-x7b317d78", "_-1", "x", "{1}"]);
 }
 
 #[tokio::test]

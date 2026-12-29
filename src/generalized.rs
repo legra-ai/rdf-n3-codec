@@ -2,8 +2,8 @@
 
 use iri_rfc3987::Iri;
 use rdf_structural_model::{
-    BlankNodeId, GeneralizedTerm, GeneralizedTriple, Literal, LiteralFacets, LiteralMetadata,
-    ModelError,
+    BlankNodeId, BlankNodeLabel, GeneralizedTerm, GeneralizedTriple, Literal, LiteralFacets,
+    LiteralMetadata, ModelError,
 };
 
 use crate::{
@@ -35,18 +35,34 @@ pub type N3Triple = GeneralizedTriple<String, N3Extension>;
 impl BlankNodeView<'_> {
     /// An owned copy in `scope`, which the caller picks for each document.
     ///
-    /// A node of the document keeps its label. The label of a node in a
-    /// formula gets the formula's number in braces in front (`{3}x`), so that
-    /// equal labels of two formulas stay two nodes.
+    /// Turtle, TriG, N-Triples, N-Quads and JSON-LD can write its label.
+    /// RDF/XML can too, except for a label of the document that starts with a
+    /// digit, such as `0`. No two nodes of a document share a label:
+    ///
+    /// - A node without a label gets one such as `_-7`, wherever it is.
+    /// - A node of the document keeps its label. Only one that starts with
+    ///   `_-` gets `_-d` in front.
+    /// - Equal labels of two formulas are two nodes. So the label of a node in
+    ///   a formula gets the formula's number in braces in front (`{3}x`), and
+    ///   is written in hexadecimal, as `_-x7b337d78`.
+    ///
+    /// [`BlankNodeLabel::document_label`] gives the label of the document
+    /// back. For a node in a formula it gives `{3}x`, with the formula's
+    /// number: the document says `x`, but `x` in another formula is another
+    /// node, and the label alone would not tell them apart.
     ///
     /// # Errors
     ///
     /// None for a node that a reader lent, which always has a label.
     pub fn to_blank_node(self, scope: &Iri<String>) -> Result<BlankNodeId, ModelError> {
-        let label = if self.formula().is_document() {
-            self.label().to_owned()
+        let label = if let Some(number) = self.number() {
+            BlankNodeLabel::Anonymous(number).to_string()
+        } else if !self.formula().is_document() {
+            BlankNodeLabel::Document(&format!("{}{}", self.formula(), self.label())).to_string()
+        } else if BlankNodeLabel::is_reserved(self.label()) {
+            BlankNodeLabel::Document(self.label()).to_string()
         } else {
-            format!("{}{}", self.formula(), self.label())
+            self.label().to_owned()
         };
         BlankNodeId::try_new(scope.clone(), label)
     }
