@@ -38,6 +38,12 @@ impl<'a> BlankNodeView<'a> {
         self.label
     }
 
+    /// The number of a node that has no label. Each is there once in a
+    /// document, also if it has formulas.
+    pub(crate) fn number(self) -> Option<u64> {
+        self.label.strip_prefix(Self::ANONYMOUS)?.parse().ok()
+    }
+
     /// Whether the document labelled the node, or implied it by `[ ]`, a list
     /// or a path.
     #[must_use]
