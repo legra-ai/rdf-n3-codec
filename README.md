@@ -218,6 +218,24 @@ grammar. `TokenEnd::spacing` says where white space is needed between two tokens
 texts that the caller changed. With `with_relative_iris`, a document that does not say its
 base is read too.
 
+## As a format for any program
+
+A loader or a validator that takes any `OntologyFormat` of `owl-structural-model`
+needs no codec of its own. With the feature `format`, `N3Format` gives the triples of
+Notation3 documents, and `RdfFormat` of `owl-rdf-mapping` makes an ontology of them:
+
+```toml
+rdf-n3-codec = { version = "0.0", features = ["format"] }
+```
+
+This crate depends on no mapping to OWL. An error has its line, and the error of
+this crate as its cause. One of the kind `Limit` is about a valid document that needs
+more room, and one of the kind `Source` about the bytes that could not be read.
+
+OWL 2 gives no meaning to a formula, such as a rule, or to a variable. A document
+with one is refused, with an error of the kind `Refused`, because it would say
+something else without it.
+
 ## Test suites
 
 CI runs the suites of the N3 Community Group at a pinned commit:

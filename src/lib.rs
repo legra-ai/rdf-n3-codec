@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod error;
+#[cfg(feature = "format")]
+mod format;
 mod generalized;
 mod item;
 mod options;
@@ -14,6 +16,8 @@ mod vocabulary;
 mod write;
 
 pub use error::ReadError;
+#[cfg(feature = "format")]
+pub use format::{N3Format, N3Triples};
 pub use generalized::{N3Extension, N3Term, N3Triple};
 pub use iri_namespace::ExpansionError;
 pub use item::{Item, Quantifier, Statement, StatementForm, StatementOrigin};
