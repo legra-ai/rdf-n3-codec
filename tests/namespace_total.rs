@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 
 use iri_rfc3987::Iri;
 use rdf_n3_codec::{N3Reader, N3TokenReader, ReadError, ReadLimits, RelativeIris};
-use support::LIMITS;
+use support::{LIMITS, Pieces};
 
 const DEFAULT: usize = N3Reader::<&[u8]>::DEFAULT_NAMESPACE_LIMIT;
 
@@ -17,11 +17,18 @@ fn limits(prefixes: usize) -> ReadLimits {
     }
 }
 
-/// What both readers say about `document`, and where.
-async fn outcomes(document: &str, limit: usize) -> [(Result<(), ReadError>, Option<u64>); 2] {
-    let mut items = N3Reader::new(document.as_bytes(), limits(20_000)).with_namespace_limit(limit);
-    let mut tokens =
-        N3TokenReader::new(document.as_bytes(), limits(20_000)).with_namespace_limit(limit);
+type Outcome = (Result<(), ReadError>, Option<u64>);
+
+/// What both readers say about `document`, and where. It arrives as a whole.
+async fn outcomes(document: &str, limit: usize) -> [Outcome; 2] {
+    outcomes_of(document, usize::MAX, limit).await
+}
+
+/// The same for a document that arrives in pieces of `size` bytes.
+async fn outcomes_of(document: &str, size: usize, limit: usize) -> [Outcome; 2] {
+    let pieces = || Pieces::of(document.as_bytes(), size);
+    let mut items = N3Reader::new(pieces(), limits(20_000)).with_namespace_limit(limit);
+    let mut tokens = N3TokenReader::new(pieces(), limits(20_000)).with_namespace_limit(limit);
     let of_items = loop {
         match items.lend_item().await {
             Ok(Some(_)) => {}
@@ -83,6 +90,23 @@ async fn labels_and_namespaces_count_as_they_are_resolved() {
     ] {
         let document = format!("BASE <http://e.org/a/b?q#f> PREFIX p: <{reference}> p:s p:p p:o .");
         takes(&document, 1 + resolved.len(), &format!("<{reference}>")).await;
+    }
+}
+
+/// A declaration that is read more than once counts once.
+#[tokio::test]
+async fn declarations_byte_by_byte_count_the_same() {
+    let document = "@prefix a: <urn:1> . BASE <http://e.org/> PREFIX b: <c/> \
+                    PREFIX a: <urn:23> @prefix b: <d/e> . a:s a:p b:o .";
+    let total = "a".len() + "urn:23".len() + "b".len() + "http://e.org/d/e".len();
+    for (limit, fits) in [(total, true), (total - 1, false)] {
+        let whole = outcomes(document, limit).await;
+        for ((result, place), of_whole) in outcomes_of(document, 1, limit).await.iter().zip(&whole)
+        {
+            assert_eq!(result.is_ok(), fits, "{result:?}");
+            assert_eq!(format!("{result:?}"), format!("{:?}", of_whole.0));
+            assert_eq!(*place, of_whole.1);
+        }
     }
 }
 

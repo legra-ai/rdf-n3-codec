@@ -127,7 +127,8 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// that is written in full may always have [`ReadLimits::token_bytes`],
     /// and without this so may any other. A higher value than that has no
     /// effect. With a longer base than this, every relative reference is
-    /// [`ReadError::BaseLimit`], however short its IRI.
+    /// [`ReadError::BaseLimit`], however short its IRI, and also one that is
+    /// not valid.
     #[must_use]
     pub const fn with_resolved_iri_limit(mut self, bytes: usize) -> Self {
         self.source.parser.names_mut().limit_resolved(bytes);
