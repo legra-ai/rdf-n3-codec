@@ -67,6 +67,34 @@ pub enum WriteError {
     Stopped,
 }
 
+impl WriteError {
+    /// Whether the item needs more than a limit of the writer allows.
+    #[must_use]
+    pub const fn is_limit(&self) -> bool {
+        match self {
+            Self::PrefixLimit { .. }
+            | Self::NestingLimit { .. }
+            | Self::QuantifierLimit { .. }
+            | Self::HeldTextLimit { .. } => true,
+            Self::Io(_)
+            | Self::OtherFormula(_)
+            | Self::FormulaOrder(_)
+            | Self::UnavailableFormula(_)
+            | Self::Incomplete
+            | Self::List(_)
+            | Self::OtherBlankNode { .. }
+            | Self::BlankNodeLabel(_)
+            | Self::VariableName(_)
+            | Self::UndeclaredVariable(_)
+            | Self::QuantifiedIri(_)
+            | Self::MissingLanguage
+            | Self::Prefix(_)
+            | Self::Unsupported(_)
+            | Self::Stopped => false,
+        }
+    }
+}
+
 impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

@@ -20,13 +20,23 @@ pub(crate) struct Names {
     /// Set if relative IRIs without a base are kept.
     unbased: Option<Box<Unbased>>,
     prefix_limit: usize,
+    /// The longest IRI, and the longest that a prefix or the base made longer
+    /// than it is written. Without the latter there is only the former.
     iri_limit: usize,
+    resolved_limit: Option<usize>,
+    /// The bytes of the labels and namespaces of `prefixes`, and the most
+    /// there may be. A short relative reference stands for a namespace as long
+    /// as the base, so they count as they are resolved.
+    namespace_bytes: usize,
+    namespace_limit: usize,
 }
 
 impl Names {
     /// The reference that the empty prefix stands for while the document
     /// declares none.
     const IMPLIED: &'static str = "#";
+    /// Room for 16,000 namespaces of 250 bytes.
+    pub(super) const NAMESPACE_BYTES: usize = 4 << 20;
 
     pub(super) fn new(prefix_limit: usize, iri_limit: usize) -> Self {
         Self {
@@ -36,7 +46,20 @@ impl Names {
             unbased: None,
             prefix_limit,
             iri_limit,
+            resolved_limit: None,
+            namespace_bytes: 0,
+            namespace_limit: Self::NAMESPACE_BYTES,
         }
+    }
+
+    /// Lets the labels and namespaces of all prefixes have `bytes` together.
+    pub(super) const fn limit_namespaces(&mut self, bytes: usize) {
+        self.namespace_limit = bytes;
+    }
+
+    /// Lets an IRI that a prefix or the base makes longer have `bytes`.
+    pub(super) const fn limit_resolved(&mut self, bytes: usize) {
+        self.resolved_limit = Some(bytes);
     }
 
     pub(super) const fn prefixes(&self) -> &PrefixMap {
@@ -75,12 +98,22 @@ impl Names {
     /// Declares `label` for the reference `text`, which is between angle
     /// brackets.
     pub(super) fn declare(&mut self, label: &str, text: &str) -> Result<(), ReadError> {
-        if self.prefixes.get(label).is_none() && self.prefixes.len() >= self.prefix_limit {
-            return Err(ReadError::PrefixLimit {
-                limit: self.prefix_limit,
+        let replaced = match self.prefixes.get(label) {
+            Some(binding) => label.len() + binding.namespace().as_str().len(),
+            None if self.prefixes.len() >= self.prefix_limit => {
+                return Err(ReadError::PrefixLimit {
+                    limit: self.prefix_limit,
+                });
+            }
+            None => 0,
+        };
+        let namespace = self.declared(text)?;
+        let bytes = self.namespace_bytes - replaced + label.len() + namespace.as_str().len();
+        if bytes > self.namespace_limit {
+            return Err(ReadError::NamespaceLimit {
+                limit: self.namespace_limit,
             });
         }
-        let namespace = self.declared(text)?;
         if let Some(unbased) = &mut self.unbased {
             unbased.declare(label, !namespace.has_scheme());
         }
@@ -89,6 +122,7 @@ impl Names {
         self.prefixes
             .declare(label, namespace)
             .map_err(|_| ReadError::Syntax("a new prefix"))?;
+        self.namespace_bytes = bytes;
         Ok(())
     }
 
@@ -137,8 +171,14 @@ impl Names {
         } else {
             buffer.push_str(text);
         }
+        let written = text.len();
         let iri = match Iri::parse_owned(buffer) {
             Ok(iri) => iri,
+            Err(_) if self.has_long_base() => {
+                return Err(ReadError::BaseLimit {
+                    limit: self.limit_of(true),
+                });
+            }
             Err((_, text))
                 if self.prefixes.base().is_none() && IriRef::parse(text.as_str()).is_ok() =>
             {
@@ -153,7 +193,8 @@ impl Names {
             }
             Err((_, text)) => self.prefixes.resolve(&text)?,
         };
-        self.check(iri)
+        self.check(iri.as_str().len(), written)?;
+        Ok(iri)
     }
 
     /// What `prefix` stands for here.
@@ -188,11 +229,11 @@ impl Names {
         buffer: String,
     ) -> Result<Iri<String>, ReadError> {
         match self.namespace(prefix) {
-            Some(namespace) => self.append(namespace, local, buffer),
+            Some(namespace) => self.append(namespace, (prefix, local), buffer),
             None => match (&self.unbased, self.namespace_of(prefix)) {
                 (Some(unbased), Some(namespace)) => {
                     let namespace = unbased.resolve(namespace.as_str())?;
-                    self.append(namespace.borrow(), local, buffer)
+                    self.append(namespace.borrow(), (prefix, local), buffer)
                 }
                 _ => Err(ExpansionError::UnknownPrefix {
                     prefix: prefix.to_owned(),
@@ -206,29 +247,33 @@ impl Names {
     fn append(
         &self,
         namespace: Iri<&str>,
-        local: &str,
+        (prefix, local): (&str, &str),
         buffer: String,
     ) -> Result<Iri<String>, ReadError> {
+        let written = prefix.len() + 1 + local.len();
         if memchr::memchr(b'\\', local.as_bytes()).is_some() {
             let suffix = LocalGrammar::PnLocal
                 .unescape(local)
                 .map_err(ExpansionError::from)?;
-            self.join(namespace, suffix.as_str(), buffer)
+            self.join(namespace, suffix.as_str(), written, buffer)
         } else {
-            self.join(namespace, local, buffer)
+            self.join(namespace, local, written, buffer)
         }
     }
 
-    /// The IRI that `namespace` and `suffix`, which has no escapes, make.
+    /// The IRI that `namespace` and `suffix`, which has no escapes, make of
+    /// `written` bytes.
     #[inline(always)]
     fn join(
         &self,
         namespace: Iri<&str>,
         suffix: &str,
+        written: usize,
         buffer: String,
     ) -> Result<Iri<String>, ReadError> {
+        self.check(namespace.as_str().len() + suffix.len(), written)?;
         match namespace.with_suffix_in(suffix, buffer) {
-            Ok(iri) => self.check(iri),
+            Ok(iri) => Ok(iri),
             Err(_) => Err(ExpansionError::InvalidIri {
                 text: format!("{}{suffix}", namespace.as_str()),
             }
@@ -249,12 +294,32 @@ impl Names {
         Ok(())
     }
 
-    fn check(&self, iri: Iri<String>) -> Result<Iri<String>, ReadError> {
-        if iri.as_str().len() > self.iri_limit {
-            return Err(ReadError::TokenLimit {
-                limit: self.iri_limit,
-            });
+    /// The one place that looks at the length of an IRI, which the document
+    /// has as `written` bytes.
+    fn check(&self, length: usize, written: usize) -> Result<(), ReadError> {
+        let limit = self.limit_of(length > written);
+        if length > limit {
+            return Err(ReadError::TokenLimit { limit });
         }
-        Ok(iri)
+        Ok(())
+    }
+
+    /// The most bytes of an IRI, which may be `longer` than it is written.
+    fn limit_of(&self, longer: bool) -> usize {
+        match self.resolved_limit {
+            Some(limit) if longer => limit.min(self.iri_limit),
+            _ => self.iri_limit,
+        }
+    }
+
+    /// Whether the base is longer than an IRI may be that it makes longer.
+    /// Every relative reference would read all of it again, also one that
+    /// leaves most of it out.
+    fn has_long_base(&self) -> bool {
+        self.resolved_limit.is_some()
+            && self
+                .prefixes
+                .base()
+                .is_some_and(|base| base.as_str().len() > self.limit_of(true))
     }
 }

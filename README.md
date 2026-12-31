@@ -74,7 +74,9 @@ It prints:
 
 `N3Reader::statement_ordinal` says which statement of the document an item is written in,
 and so where one ends: formulas and unlabelled blank nodes of an earlier one do not come
-again. `with_held_text_limit` bounds the text that open statements hold.
+again. `with_held_text_limit` bounds the text that open statements hold, and
+`with_namespace_limit` that of all prefixes and their namespaces.
+`with_resolved_iri_limit` bounds a single IRI that a prefix or the base makes longer.
 
 Items borrow from the reader until the next pull. `Statement::to_generalized` makes an
 owned triple of

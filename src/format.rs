@@ -148,19 +148,8 @@ impl ReadError {
     fn into_format_error(self) -> FormatError {
         match self {
             Self::Io(error) => FormatError::read_failed(error),
-            Self::TokenLimit { .. }
-            | Self::PrefixLimit { .. }
-            | Self::NestingLimit { .. }
-            | Self::HeldTextLimit { .. }
-            | Self::QuantifierLimit { .. }
-            | Self::KeywordLimit { .. }
-            | Self::CommentLimit { .. } => FormatError::limit(self),
-            Self::Syntax(_)
-            | Self::Name(_)
-            | Self::RelativeIri { .. }
-            | Self::Language(_)
-            | Self::Unsupported(_)
-            | Self::Stopped => FormatError::decode(self),
+            limit if limit.is_limit() => FormatError::limit(limit),
+            fault => FormatError::decode(fault),
         }
     }
 }
