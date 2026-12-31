@@ -10,6 +10,7 @@ use tokio::io::AsyncRead;
 
 use super::{
     comments::{Comment, Comments},
+    names::Names,
     parser::Parser,
     source::{Phase, Source},
 };
@@ -64,6 +65,10 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     /// How many names of `@forAll` and `@forSome` may be in scope by default.
     pub const DEFAULT_QUANTIFIER_LIMIT: usize = ReadOptions::QUANTIFIERS;
 
+    /// How many bytes the prefixes and their namespaces may have together by
+    /// default: 4 MiB.
+    pub const DEFAULT_NAMESPACE_LIMIT: usize = Names::NAMESPACE_BYTES;
+
     /// A reader of the document that `input` delivers.
     pub fn new(input: R, limits: ReadLimits) -> Self {
         Self {
@@ -104,6 +109,29 @@ impl<R: AsyncRead + Unpin> N3Reader<R> {
     #[must_use]
     pub const fn with_implied_default_prefix(mut self, implied: bool) -> Self {
         self.source.parser.options_mut().implied_default_prefix = implied;
+        self
+    }
+
+    /// How many bytes the prefixes in force and their namespaces may have
+    /// together. More is [`ReadError::NamespaceLimit`]. A namespace counts as
+    /// it is resolved, and a prefix that is declared again counts once.
+    /// Without this the limit is [`Self::DEFAULT_NAMESPACE_LIMIT`].
+    #[must_use]
+    pub const fn with_namespace_limit(mut self, bytes: usize) -> Self {
+        self.source.parser.names_mut().limit_namespaces(bytes);
+        self
+    }
+
+    /// How long an IRI may be that a prefix or the base makes longer than it
+    /// is written. More is [`ReadError::TokenLimit`] with this limit. An IRI
+    /// that is written in full may always have [`ReadLimits::token_bytes`],
+    /// and without this so may any other. A higher value than that has no
+    /// effect. With a longer base than this, every relative reference is
+    /// [`ReadError::BaseLimit`], however short its IRI, and also one that is
+    /// not valid.
+    #[must_use]
+    pub const fn with_resolved_iri_limit(mut self, bytes: usize) -> Self {
+        self.source.parser.names_mut().limit_resolved(bytes);
         self
     }
 

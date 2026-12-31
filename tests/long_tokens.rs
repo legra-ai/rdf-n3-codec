@@ -115,7 +115,8 @@ async fn long_tokens_in_small_pieces_are_read_in_linear_time() {
     ] {
         let text = format!("@prefix e: <urn:e:>. @prefix idé{long}: <urn:i:>. e:s e:p {object} .");
         let source = Pieces::of(text.as_bytes(), 64);
-        let mut reader = N3Reader::new(source, limits(16 << 20));
+        // One of the prefixes is as long as the token.
+        let mut reader = N3Reader::new(source, limits(16 << 20)).with_namespace_limit(16 << 20);
         let (items, error) = drain(&mut reader).await;
         assert!(error.is_none(), "{error:?}");
         assert!(!items.is_empty());

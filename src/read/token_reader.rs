@@ -9,6 +9,7 @@ use rdf_structural_model::DocumentPosition;
 use tokio::io::AsyncRead;
 
 use super::{
+    names::Names,
     parser::{Parser, Trail},
     source::Source,
 };
@@ -90,6 +91,10 @@ impl<R: AsyncRead + Unpin> N3TokenReader<R> {
     /// How many names of `@forAll` and `@forSome` may be in scope by default.
     pub const DEFAULT_QUANTIFIER_LIMIT: usize = ReadOptions::QUANTIFIERS;
 
+    /// How many bytes the prefixes and their namespaces may have together by
+    /// default: 4 MiB.
+    pub const DEFAULT_NAMESPACE_LIMIT: usize = Names::NAMESPACE_BYTES;
+
     /// A reader of the document that `input` delivers.
     pub fn new(input: R, limits: ReadLimits) -> Self {
         Self {
@@ -155,6 +160,22 @@ impl<R: AsyncRead + Unpin> N3TokenReader<R> {
     #[must_use]
     pub const fn with_implied_default_prefix(mut self, implied: bool) -> Self {
         self.source.parser.options_mut().implied_default_prefix = implied;
+        self
+    }
+
+    /// The same as
+    /// [`N3Reader::with_namespace_limit`](crate::N3Reader::with_namespace_limit).
+    #[must_use]
+    pub const fn with_namespace_limit(mut self, bytes: usize) -> Self {
+        self.source.parser.names_mut().limit_namespaces(bytes);
+        self
+    }
+
+    /// The same as
+    /// [`N3Reader::with_resolved_iri_limit`](crate::N3Reader::with_resolved_iri_limit).
+    #[must_use]
+    pub const fn with_resolved_iri_limit(mut self, bytes: usize) -> Self {
+        self.source.parser.names_mut().limit_resolved(bytes);
         self
     }
 

@@ -37,6 +37,19 @@ pub enum ReadError {
         /// The limit.
         limit: usize,
     },
+    /// The prefixes in force and their namespaces are too long together. See
+    /// [`N3Reader::with_namespace_limit`](crate::N3Reader::with_namespace_limit).
+    NamespaceLimit {
+        /// The limit in bytes.
+        limit: usize,
+    },
+    /// The base is longer than an IRI may be that it makes longer. The reader
+    /// resolves no relative reference against it. See
+    /// [`crate::N3Reader::with_resolved_iri_limit`].
+    BaseLimit {
+        /// The limit in bytes.
+        limit: usize,
+    },
     /// Formulas, lists and property lists nest too deep.
     NestingLimit {
         /// The limit in levels.
@@ -67,6 +80,32 @@ pub enum ReadError {
     Stopped,
 }
 
+impl ReadError {
+    /// Whether the document needs more than a limit of the reader allows, so
+    /// that a reader with another limit may read it.
+    #[must_use]
+    pub const fn is_limit(&self) -> bool {
+        match self {
+            Self::TokenLimit { .. }
+            | Self::PrefixLimit { .. }
+            | Self::NamespaceLimit { .. }
+            | Self::BaseLimit { .. }
+            | Self::NestingLimit { .. }
+            | Self::HeldTextLimit { .. }
+            | Self::QuantifierLimit { .. }
+            | Self::KeywordLimit { .. }
+            | Self::CommentLimit { .. } => true,
+            Self::Io(_)
+            | Self::Syntax(_)
+            | Self::Name(_)
+            | Self::RelativeIri { .. }
+            | Self::Language(_)
+            | Self::Unsupported(_)
+            | Self::Stopped => false,
+        }
+    }
+}
+
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -80,6 +119,13 @@ impl fmt::Display for ReadError {
             Self::Unsupported(feature) => write!(f, "unsupported N3 syntax: {feature}"),
             Self::TokenLimit { limit } => write!(f, "token or resolved IRI exceeds {limit} bytes"),
             Self::PrefixLimit { limit } => write!(f, "prefix count exceeds {limit}"),
+            Self::BaseLimit { limit } => write!(
+                f,
+                "the base IRI exceeds {limit} bytes, so nothing is resolved against it"
+            ),
+            Self::NamespaceLimit { limit } => {
+                write!(f, "prefixes and their namespaces exceed {limit} bytes")
+            }
             Self::NestingLimit { limit } => {
                 write!(f, "formulas and lists nest deeper than {limit} levels")
             }
